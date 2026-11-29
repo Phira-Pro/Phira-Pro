@@ -191,6 +191,7 @@ public class MainActivity extends AppCompatActivity {
 
         QuadNative.setDataPath(getFilesDir().getAbsolutePath());
         QuadNative.setTempDir(getCacheDir().getAbsolutePath());
+        QuadNative.setFfmpegDirs(getApplicationInfo().nativeLibraryDir, getFilesDir().getAbsolutePath());
         DisplayMetrics dm = getResources().getDisplayMetrics();
         // 必须传物理 DPI，不能传 densityDpi：本机两者相差近 1.4 倍，用错会让缩放与触控命中偏位。
         QuadNative.setDpi((int) Math.min(dm.xdpi, dm.ydpi));

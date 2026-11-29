@@ -278,6 +278,7 @@ impl Panel {
         ui: &mut Ui,
         t: f32,
         config: &Config,
+        target_speed: f32,
         combo: (usize, usize),
         auto: bool,
         bookmarks: &[Bookmark],
@@ -331,6 +332,16 @@ impl Panel {
                         );
                         y += 0.105;
                         self.switch(ui, t, "practice_loop", tl!("practice-loop"), auto, &mut y);
+                        if self.section(ui, t, "playback", tl!("practice-playback"), &mut y) {
+                            for (id, label, value, step, min, max, display) in [
+                                ("practice_speed", tl!("practice-playback-speed"), target_speed, 0.01, 0.1, 2., format!("{target_speed:.2}x")),
+                                ("practice_flow_speed", tl!("practice-flow-speed"), config.flow_speed, 0.01, 0.5, 4., format!("{:.2}x", config.flow_speed)),
+                                ("practice_note_scale", tl!("practice-note-scale"), config.note_scale, 0.005, 0.8, 1.2, format!("{:.3}x", config.note_scale)),
+                                ("practice_fade_strength", tl!("practice-fade-strength"), config.fade_strength, 0.05, 0., 1., format!("{:.2}", config.fade_strength)),
+                            ] {
+                                self.number(ui, t, id, label, value, step, min, max, display, &mut y);
+                            }
+                        }
                         if self.section(ui, t, "analysis", "谱面分析与回放", &mut y) {
                             for (i, label) in ["密度与失误时间轴", "双回放对照", "单音符判定详情"].iter().enumerate() {
                                 self.button(ui, t, &format!("practice_tool_{i}"), *label, Rect::new(0., y, 1.64, 0.084), false, Action::External(i));

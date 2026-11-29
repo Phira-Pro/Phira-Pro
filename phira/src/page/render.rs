@@ -16,7 +16,7 @@ use std::{
 
 mod config;
 mod controller;
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "android"))]
 mod ffmpeg;
 mod layout;
 mod resource_pack;
@@ -64,7 +64,7 @@ pub struct RenderPage {
     start: DRectButton,
     open: DRectButton,
     encoder_button: DRectButton,
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "android"))]
     ffmpeg: ffmpeg::Ffmpeg,
     job: Job,
 }

@@ -1,12 +1,93 @@
 //! Original exercise controls; extra configuration lives in the side drawer.
 use super::{format_time, panel::Action};
 use crate::{
-    ext::RectExt,
+    ext::{RectExt, ScaleType},
     ui::{RectButton, Ui},
 };
 use macroquad::prelude::*;
 use std::collections::BTreeMap;
 prpr_l10n::tl_file!("game");
+
+#[derive(Clone, Copy)]
+pub(crate) enum Marker {
+    Start,
+    End,
+    Playhead,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Timeline {
+    pub rect: Rect,
+    earliest: f64,
+    latest: f64,
+}
+
+impl Timeline {
+    pub const MARKER_RADIUS: f32 = 0.03;
+
+    pub fn new(y: f32, earliest: f64, latest: f64) -> Self {
+        Self { rect: Rect::new(-0.7, y - 0.06, 1.4, 0.12), earliest, latest }
+    }
+
+    pub fn x(self, time: f64) -> f32 {
+        self.rect.x + ((time - self.earliest) / (self.latest - self.earliest).max(0.001)) as f32 * self.rect.w
+    }
+
+    pub fn draw(self, ui: &mut Ui, start: f64, end: f64) {
+        let r = self.rect;
+        ui.fill_rect(r, GRAY);
+        ui.fill_rect(Rect::new(self.x(start), r.y, self.x(end) - self.x(start), r.h), WHITE);
+    }
+
+    pub fn draw_marker(self, ui: &mut Ui, time: f64, marker: Marker) -> Rect {
+        let r = self.rect;
+        let x = self.x(time);
+        let (y, top, bottom, color) = match marker {
+            Marker::Start => (r.y - 0.06, r.y - 0.06, r.bottom(), BLUE),
+            Marker::End => (r.bottom() + 0.06, r.y, r.bottom() + 0.06, RED),
+            Marker::Playhead => (r.center().y, r.y, r.bottom(), GREEN),
+        };
+        ui.fill_rect(Rect::new(x, top, 0., bottom - top).feather(0.005), color);
+        ui.fill_circle(x, y, Self::MARKER_RADIUS, color);
+        Rect::new(x, y, 0., 0.).feather(Self::MARKER_RADIUS)
+    }
+
+    pub fn draw_current_time(self, ui: &mut Ui, current: f64) {
+        ui.text(format_time(current)).pos(0., self.rect.center().y - 0.23).anchor(0.5, 0.).size(0.8).draw();
+    }
+
+    pub fn draw_range_times(self, ui: &mut Ui, start: f64, end: f64, pressed: [bool; 2]) -> [Rect; 2] {
+        let y = self.rect.center().y + 0.2;
+        let separator = ui.text(tl!("to")).pos(0., y).size(0.8).anchor(0.5, 0.).draw();
+        [
+            (start, separator.x - 0.02, 1., pressed[0]),
+            (end, separator.right() + 0.02, 0., pressed[1]),
+        ]
+        .map(|(value, x, anchor, pressed)| {
+            let mut text = ui.text(format_time(value)).pos(x, y).anchor(anchor, 0.).size(0.8).color(BLACK);
+            let rect = text.measure();
+            text.ui.fill_rect(rect.feather(0.01), Color::new(1., 1., 1., if pressed { 0.5 } else { 1. }));
+            text.draw();
+            rect
+        })
+    }
+}
+
+pub(crate) fn pause_buttons(y: f32) -> [Rect; 3] {
+    let half = 0.06;
+    [-0.17, 0., 0.17].map(|x| Rect::new(x, y, 0., 0.).feather(half))
+}
+
+pub(crate) fn draw_pause_buttons(ui: &mut Ui, rects: [Rect; 3], icons: [Texture2D; 3], colors: [Color; 3], show_resume: bool, playing: bool) {
+    let [back, retry, resume] = rects;
+    ui.fill_rect(back, (icons[0], back, ScaleType::Fit, colors[0]));
+    ui.fill_rect(retry, (icons[1], retry.feather(0.02), ScaleType::Fit, colors[1]));
+    if playing {
+        crate::ui::draw_pause_icon(ui, resume.feather(-0.023), colors[2]);
+    } else if show_resume {
+        ui.fill_rect(resume, (icons[2], resume, ScaleType::Fit, colors[2]));
+    }
+}
 
 #[derive(Default)]
 pub struct Base {
@@ -82,35 +163,19 @@ impl Base {
                 self.points.insert(key.into(), vec2(p.0, p.1));
             }
         });
-        ui.scope(|ui| {
-            ui.dy(0.06);
-            let (hw, h, eh, rad) = (0.7, 0.06, 0.12, 0.03);
-            let position = |time: f64| -hw + ((time - earliest) / (length - earliest).max(0.001)) as f32 * hw * 2.;
-            let (st, en, cur) = (position(start), position(end), position(current));
-            ui.fill_rect(Rect::new(-hw, -h, hw * 2., h * 2.), GRAY);
-            ui.fill_rect(Rect::new(st, -h, en - st, h * 2.), WHITE);
-            for (i, (x, y, color, kind)) in [(st, -eh, BLUE, -1), (en, eh, RED, 1), (cur, 0., GREEN, 0)].into_iter().enumerate() {
-                ui.fill_rect(Rect::new(x, if kind < 0 { -eh } else { -h }, 0., if kind == 0 { h * 2. } else { eh + h }).feather(0.005), color);
-                ui.fill_circle(x, y, rad, color);
-                self.markers[i] = (ui.rect_to_global(Rect::new(x, y, 0., 0.).feather(rad)), kind);
-                self.points.insert(format!("marker:{kind}"), self.markers[i].0.center());
-            }
-            ui.text(format_time(current)).pos(0., -0.23).anchor(0.5, 0.).size(0.8).draw();
-            ui.dy(0.2);
-            let r = ui.text(tl!("to")).size(0.8).anchor(0.5, 0.).draw();
-            for (key, value, x, anchor, button) in [
-                ("exercise_start", start, r.x - 0.02, 1., &mut self.start),
-                ("exercise_end", end, r.right() + 0.02, 0., &mut self.end),
-            ] {
-                let mut text = ui.text(format_time(value)).pos(x, 0.).anchor(anchor, 0.).size(0.8).color(BLACK);
-                let rect = text.measure();
-                button.set(text.ui, rect);
-                text.ui
-                    .fill_rect(rect.feather(0.01), Color::new(1., 1., 1., if button.touching() { 0.5 } else { 1. }));
-                self.points.insert(key.into(), text.ui.rect_to_global(rect).center());
-                text.draw();
-            }
-        });
+        let timeline = Timeline::new(0.06, earliest, length);
+        timeline.draw(ui, start, end);
+        for (i, (time, marker, kind)) in [(start, Marker::Start, -1), (end, Marker::End, 1), (current, Marker::Playhead, 0)].into_iter().enumerate() {
+            let rect = timeline.draw_marker(ui, time, marker);
+            self.markers[i] = (ui.rect_to_global(rect), kind);
+            self.points.insert(format!("marker:{kind}"), self.markers[i].0.center());
+        }
+        timeline.draw_current_time(ui, current);
+        let [left, right] = timeline.draw_range_times(ui, start, end, [self.start.touching(), self.end.touching()]);
+        for (key, rect, button) in [("exercise_start", left, &mut self.start), ("exercise_end", right, &mut self.end)] {
+            button.set(ui, rect);
+            self.points.insert(key.into(), ui.rect_to_global(rect).center());
+        }
         if let Some(touches) = hidden_touches {
             *ui.ensure_touches() = touches;
         }

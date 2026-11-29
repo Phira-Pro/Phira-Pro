@@ -120,6 +120,8 @@ impl RenderPage {
                 t,
                 if cfg!(target_os = "android") {
                     "保存到下载目录"
+                } else if cfg!(target_os = "ios") {
+                    "查看保存位置"
                 } else {
                     "打开输出目录"
                 },
@@ -196,7 +198,7 @@ impl RenderPage {
         if self.category == Category::Output {
             y += 0.015;
             paragraph(ui, &mut y, width, "视频编码器", BODY, WHITE);
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "android"))]
             {
                 paragraph(ui, &mut y, width, &self.ffmpeg.description(), SMALL, semi_white(0.75));
                 if let Some(label) = self.ffmpeg.button_label() {
@@ -208,13 +210,13 @@ impl RenderPage {
                     y += 0.08;
                 }
             }
-            #[cfg(not(target_os = "windows"))]
+            #[cfg(not(any(target_os = "windows", target_os = "android")))]
             paragraph(
                 ui,
                 &mut y,
                 width,
-                if cfg!(target_os = "android") {
-                    "已内置 FFmpeg"
+                if cfg!(target_os = "ios") {
+                    "使用 iOS 系统编码器"
                 } else {
                     "使用系统 FFmpeg"
                 },

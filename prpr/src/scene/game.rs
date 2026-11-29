@@ -899,12 +899,6 @@ impl GameScene {
             config.hold_tail_judge = false;
         }
         config.practice_active = mode == GameMode::Exercise;
-        config.practice.sanitize();
-        config.practice_multiplier = if config.practice_active {
-            config.practice.multiplier(config.speed)
-        } else {
-            1.
-        };
         match mode {
             GameMode::TweakOffset => {
                 config.mods.insert(Mods::AUTOPLAY);
@@ -913,16 +907,12 @@ impl GameScene {
                 config.speed = 1.;
                 config.mods.remove(Mods::NIGHTCORE);
             }
-            GameMode::Exercise => {
-                // Practice owns its speed; global speed and Nightcore must not
-                // become hidden multipliers on its 0.01x controls.
-                config.speed = 1.;
-                config.practice_ramp = false;
-                config.practice.adaptive.enabled = false;
-                config.mods.remove(Mods::AUTOPLAY | Mods::NIGHTCORE);
-            }
+            GameMode::Exercise => practice::reset_session(&mut config),
             _ => {}
         }
+
+        config.practice.sanitize();
+        config.practice_multiplier = 1.;
 
         tracing::info!("game loading: parse chart begins");
         let (mut chart, chart_bytes, chart_format) = Self::load_chart(fs.deref_mut(), &info).await?;
@@ -1494,49 +1484,25 @@ impl GameScene {
             let h = 1. / res.aspect_ratio;
             draw_rectangle(-1., -h, 2., h * 2., Color::new(0., 0., 0., 0.6 * fade));
             let o = if self.mode == GameMode::Exercise { -0.3 } else { 0. };
-            let s = 0.06;
-            let w = 0.05;
+            let buttons = practice::base::pause_buttons(o);
             let no_retry = matches!(self.mode, GameMode::Course);
-            draw_texture_ex(
-                *res.icon_back,
-                -s * 3. - w,
-                -s + o,
-                c,
-                DrawTextureParams {
-                    dest_size: Some(vec2(s * 2., s * 2.)),
-                    ..Default::default()
-                },
-            );
-            let r = Rect::new(0., o, 0., 0.).feather(s);
             let disabled_color = semi_white(res.alpha * 0.4 * fade);
-            ui.fill_rect(r, (*res.icon_retry, r.feather(0.02), ScaleType::Fit, if no_retry { disabled_color } else { c }));
-            if !flash {
-                draw_texture_ex(
-                    *res.icon_resume,
-                    s + w,
-                    -s + o,
-                    if failed { disabled_color } else { c },
-                    DrawTextureParams {
-                        dest_size: Some(vec2(s * 2., s * 2.)),
-                        ..Default::default()
-                    },
-                );
-            }
+            practice::base::draw_pause_buttons(
+                ui,
+                buttons,
+                [*res.icon_back, *res.icon_retry, *res.icon_resume],
+                [c, if no_retry { disabled_color } else { c }, if failed { disabled_color } else { c }],
+                !flash,
+                false,
+            );
             if res.config.interactive && (!flash || fade >= 1.) && !(self.mode == GameMode::Exercise && self.practice_panel.modal(tm.real_time() as f32)) {
                 let mut clicked = None;
                 for touch in Judge::get_touches_in(res.camera.viewport.unwrap_or(res.last_vp)) {
                     if touch.phase != TouchPhase::Started {
                         continue;
                     }
-                    let p = touch.position;
-                    let p = Point::new(p.x, p.y);
-                    for i in -1..=1 {
-                        let ct = Point::new((s * 2. + w) * i as f32, o);
-                        let d = p - ct;
-                        if d.x.abs() <= s && d.y.abs() <= s {
-                            clicked = Some(i);
-                            break;
-                        }
+                    if let Some(index) = buttons.iter().position(|rect| rect.contains(touch.position)) {
+                        clicked = Some(index as i32 - 1);
                     }
                 }
                 if no_retry && clicked == Some(0) || failed && clicked == Some(1) {
@@ -1623,6 +1589,7 @@ impl GameScene {
                     ui,
                     tm.real_time() as f32,
                     &self.res.config,
+                    self.practice_target_speed,
                     self.practice_combo.unwrap_or((1, self.practice_notes.len())),
                     self.practice_auto,
                     &self.practice_bookmarks,
@@ -2441,6 +2408,12 @@ impl Scene for GameScene {
                     }
                     Err(err) => crate::scene::show_error(err),
                 },
+                pass_rate::Action::Restart => {
+                    editor.seek_preview(0.);
+                    if editor.playing {
+                        self.music.seek_to(editor.time())?;
+                    }
+                }
                 pass_rate::Action::Preview => {
                     editor.playing = !editor.playing;
                     if editor.playing {
@@ -2739,7 +2712,12 @@ impl Scene for GameScene {
             ..ui.camera()
         });
         if let Some(editor) = &mut self.pass_rate_editor {
-            editor.render(ui, tm.real_time() as f32, self.pass_rate.data.as_ref());
+            editor.render(
+                ui,
+                tm.real_time() as f32,
+                self.pass_rate.data.as_ref(),
+                [*self.res.icon_back, *self.res.icon_retry, *self.res.icon_resume],
+            );
         }
         if self.mode == GameMode::Course {
             // Fade the entire screen, not just notes/HUD, before the parent loads the next song.

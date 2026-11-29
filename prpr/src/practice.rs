@@ -19,7 +19,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{
     path::PathBuf,
-    sync::{Mutex, OnceLock},
+    sync::OnceLock,
 };
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
@@ -248,19 +248,23 @@ pub fn store_bookmarks(key: &str, list: &[Bookmark]) -> anyhow::Result<()> {
     Ok(())
 }
 
-static PENDING: Mutex<Option<Config>> = Mutex::new(None);
-pub fn save_preferences(config: &Config) {
-    *PENDING.lock().unwrap() = Some(config.clone());
-}
-pub fn take_preferences(config: &mut Config) -> bool {
-    let Some(saved) = PENDING.lock().unwrap().take() else { return false };
-    config.practice = saved.practice;
-    config.practice_ramp = saved.practice_ramp;
-    config.practice_speed_start = saved.practice_speed_start;
-    config.practice_speed_step = saved.practice_speed_step;
-    config.auto_retry = saved.auto_retry;
-    config.retry_lead = saved.retry_lead;
-    true
+/// Each new scene gets fresh practice controls. The caller owns this copy of Config.
+pub(crate) fn reset_session(config: &mut Config) {
+    let defaults = Config::default();
+    config.speed = defaults.speed;
+    config.flow_speed = defaults.flow_speed;
+    config.note_scale = defaults.note_scale;
+    config.fade_strength = defaults.fade_strength;
+    config.chart_debug = defaults.chart_debug;
+    config.chart_debug_line = defaults.chart_debug_line;
+    config.chart_debug_note = defaults.chart_debug_note;
+    config.practice = defaults.practice;
+    config.practice_ramp = defaults.practice_ramp;
+    config.practice_speed_start = defaults.practice_speed_start;
+    config.practice_speed_step = defaults.practice_speed_step;
+    config.auto_retry = defaults.auto_retry;
+    config.retry_lead = defaults.retry_lead;
+    config.mods.remove(crate::config::Mods::AUTOPLAY | crate::config::Mods::NIGHTCORE);
 }
 
 #[derive(Clone, Debug)]
@@ -331,19 +335,30 @@ mod tests {
     }
 
     #[test]
-    fn practice_preferences_never_write_effective_speed_or_mods_back_to_global() {
+    fn each_practice_entry_resets_session_controls() {
         let mut global = Config::default();
         global.speed = 1.23;
+        global.flow_speed = 3.;
+        global.note_scale = 0.85;
+        global.fade_strength = 0.5;
+        global.practice_ramp = true;
+        global.practice.preserve_pitch = true;
+        global.auto_retry = 5.;
         global.mods.insert(crate::config::Mods::NIGHTCORE);
-        let mut session = global.clone();
-        session.speed = 0.61;
-        session.mods.remove(crate::config::Mods::NIGHTCORE);
-        session.practice_ramp = true;
-        save_preferences(&session);
-        assert!(take_preferences(&mut global));
-        assert_eq!(global.speed, 1.23);
+
+        let mut first = global.clone();
+        reset_session(&mut first);
+        assert_eq!([first.speed, first.flow_speed, first.note_scale, first.fade_strength], [1., 1., 1., 0.]);
+        assert!(!first.mods.contains(crate::config::Mods::NIGHTCORE));
+        assert!(!first.practice_ramp && !first.practice.preserve_pitch);
+        assert_eq!(first.auto_retry, 0.);
+        first.flow_speed = 2.;
+        first.speed = 0.61;
+        let mut second = global.clone();
+        reset_session(&mut second);
+        assert_eq!([second.speed, second.flow_speed], [1., 1.]);
+        assert_eq!([global.speed, global.flow_speed], [1.23, 3.]);
         assert!(global.mods.contains(crate::config::Mods::NIGHTCORE));
-        assert!(global.practice_ramp);
     }
     #[test]
     fn saved_ranges_accept_old_options_and_preserve_new_controls() {

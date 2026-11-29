@@ -4,6 +4,7 @@ use std::path::Path;
 use std::path::PathBuf;
 
 mod audio;
+#[cfg_attr(target_os = "ios", path = "chart_video/encoder_ios.rs")]
 mod encoder;
 pub mod extensions;
 mod options;
@@ -15,90 +16,58 @@ pub use options::*;
 pub use session::{ChartVideoRenderer, ReplayVideoSource};
 pub use timeline::{FrameContext, RenderStage, RenderTimeline, Segment};
 
-/// ffmpeg 可执行文件的候选列表（按优先级排列）。
-///
-/// Windows：环境变量 `PHIRA_FFMPEG` → 应用工具目录 → PATH 里的 `ffmpeg`。
-/// 其他桌面端：环境变量 `PHIRA_FFMPEG` → PATH 里的 `ffmpeg`。
-/// Android：APK 里的 `libffmpeg.so` 会随安装解压到 nativeLibraryDir，
-/// 但这个文件通常是 0644（只够 `dlopen`），直接 `execve` 会拿到
-/// `EACCES`；所以再准备一份拷到可写目录并 `chmod 755` 的副本兜底。
-/// 两者都会尝试，谁能跑起来就用谁。
+/// Installed system or app encoders take priority over the downloaded copy.
 pub fn ffmpeg_candidates() -> Vec<PathBuf> {
     let mut list = Vec::new();
     if let Some(path) = std::env::var_os("PHIRA_FFMPEG") {
         list.push(PathBuf::from(path));
     }
-    #[cfg(target_os = "windows")]
-    list.push(managed_ffmpeg_path());
-    for path in bundled_ffmpeg_candidates() {
-        if !list.contains(&path) {
-            list.push(path);
+    list.push("ffmpeg".into());
+    #[cfg(target_os = "android")]
+    if let Some((native, _)) = ANDROID_DIRS.get() {
+        let package = native.join("libffmpeg.so");
+        if package.is_file() {
+            list.push(package.clone());
+            if let Ok(copy) = bundled_copy(&package) {
+                list.push(copy);
+            }
         }
     }
-    list.push(PathBuf::from("ffmpeg"));
+    #[cfg(any(target_os = "windows", target_os = "android"))]
+    list.push(managed_ffmpeg_path());
+    list.dedup();
     list
 }
 
-/// Windows 按需安装的编码器，不改动系统 PATH。
 #[cfg(target_os = "windows")]
 pub fn managed_ffmpeg_path() -> PathBuf {
     PathBuf::from("data/tools/ffmpeg/ffmpeg.exe")
 }
 
 #[cfg(target_os = "android")]
-fn bundled_ffmpeg_candidates() -> Vec<PathBuf> {
-    let mut list = Vec::new();
-    let Some(native) = native_ffmpeg() else {
-        return list;
-    };
-    list.push(native.clone());
-    if let Some(copy) = copy_executable(&native) {
-        list.push(copy);
-    }
-    list
-}
+static ANDROID_DIRS: std::sync::OnceLock<(PathBuf, PathBuf)> = std::sync::OnceLock::new();
 
-/// nativeLibraryDir 里的 `libffmpeg.so`（和 `libphira.so` 同目录）。
 #[cfg(target_os = "android")]
-fn native_ffmpeg() -> Option<PathBuf> {
-    let maps = std::fs::read_to_string("/proc/self/maps").ok()?;
-    for line in maps.lines() {
-        let Some(path) = line.split_whitespace().nth(5) else {
-            continue;
-        };
-        if !path.ends_with("libphira.so") {
-            continue;
-        }
-        let candidate = Path::new(path).parent()?.join("libffmpeg.so");
-        if candidate.exists() {
-            return Some(candidate);
-        }
-    }
-    None
+pub fn set_android_ffmpeg_dirs(native_libs: PathBuf, files: PathBuf) {
+    let _ = ANDROID_DIRS.set((native_libs, files));
 }
 
-/// 把可执行文件复制到缓存目录并补上可执行位，返回副本路径。
 #[cfg(target_os = "android")]
-fn copy_executable(source: &Path) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-
-    let dir = std::env::temp_dir().join("phira-ffmpeg");
-    std::fs::create_dir_all(&dir).ok()?;
-    let target = dir.join("ffmpeg");
-    let up_to_date = match (std::fs::metadata(source), std::fs::metadata(&target)) {
-        (Ok(a), Ok(b)) => a.len() == b.len(),
-        _ => false,
-    };
-    if !up_to_date {
-        std::fs::copy(source, &target).ok()?;
-        let mut perms = std::fs::metadata(&target).ok()?.permissions();
-        perms.set_mode(0o755);
-        std::fs::set_permissions(&target, perms).ok()?;
-    }
-    Some(target)
+pub fn managed_ffmpeg_path() -> PathBuf {
+    ANDROID_DIRS.get()
+        .map_or_else(std::env::temp_dir, |(_, files)| files.clone())
+        .join("tools/ffmpeg/ffmpeg")
 }
 
-#[cfg(not(target_os = "android"))]
-fn bundled_ffmpeg_candidates() -> Vec<PathBuf> {
-    Vec::new()
+#[cfg(target_os = "android")]
+fn bundled_copy(source: &Path) -> std::io::Result<PathBuf> {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let path = managed_ffmpeg_path().with_file_name("ffmpeg-bundled");
+    let parent = path.parent().unwrap();
+    fs::create_dir_all(parent)?;
+    let mut staged = tempfile::NamedTempFile::new_in(parent)?;
+    std::io::copy(&mut fs::File::open(source)?, staged.as_file_mut())?;
+    staged.as_file().set_permissions(fs::Permissions::from_mode(0o700))?;
+    staged.persist(&path).map_err(|err| err.error)?;
+    Ok(path)
 }

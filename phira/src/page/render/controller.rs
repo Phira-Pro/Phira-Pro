@@ -47,7 +47,7 @@ impl RenderPage {
             start: DRectButton::new().with_radius(0.008),
             open: DRectButton::new().with_radius(0.008),
             encoder_button: DRectButton::new().with_radius(0.006),
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "android"))]
             ffmpeg: ffmpeg::Ffmpeg::new(),
             job: Job::Idle,
         }
@@ -61,6 +61,14 @@ impl RenderPage {
         self.replay.as_ref().and_then(|replay| replay.path.extension()).is_some_and(|ext| ext == "ppr")
     }
     fn out_dir(&self) -> PathBuf {
+        #[cfg(target_os = "ios")]
+        {
+            use objc2_foundation::{NSSearchPathDirectory, NSSearchPathDomainMask, NSSearchPathForDirectoriesInDomains};
+            let dirs = NSSearchPathForDirectoriesInDomains(NSSearchPathDirectory::DocumentDirectory, NSSearchPathDomainMask::UserDomainMask, true);
+            if let Some(dir) = dirs.firstObject() {
+                return PathBuf::from(dir.to_string()).join("render");
+            }
+        }
         if self.prefs.out_dir.is_empty() {
             data_root().join("render")
         } else {
@@ -93,6 +101,8 @@ impl RenderPage {
             visuals: self.prefs.visuals.clone(),
             pass_rate_path,
             presentation: self.prefs.presentation.clone(),
+            #[cfg(any(target_os = "windows", target_os = "android"))]
+            ffmpeg_path: self.ffmpeg.path().map(std::path::Path::to_owned),
             ..Default::default()
         })
     }
@@ -111,8 +121,8 @@ impl RenderPage {
             self.cancel();
             return Ok(());
         }
-        #[cfg(target_os = "windows")]
-        if !self.ffmpeg.ready() {
+        #[cfg(any(target_os = "windows", target_os = "android"))]
+        if self.ffmpeg.path().is_none() {
             show_message("请先在输出页安装 FFmpeg，并等待检测完成");
             self.category = settings::Category::Output;
             return Ok(());
@@ -288,7 +298,7 @@ impl Page for RenderPage {
                 self.changed();
             }
         }
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "android"))]
         self.ffmpeg.update();
         if let Some((id, text)) = take_input() {
             if let Some(field) = id
@@ -383,7 +393,9 @@ impl Page for RenderPage {
             return Ok(true);
         }
         if self.open.touch(touch, t) {
-            #[cfg(not(target_os = "android"))]
+            #[cfg(target_os = "ios")]
+            show_message("可在「文件 → 我的 iPhone / iPad → Phira Pro → render」找到导出的视频");
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {
                 let path = self.out_dir();
                 std::fs::create_dir_all(&path)?;
@@ -399,7 +411,7 @@ impl Page for RenderPage {
             {
                 return Ok(true);
             }
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "android"))]
             if self.encoder_button.touch(touch, t) {
                 self.ffmpeg.action();
                 return Ok(true);

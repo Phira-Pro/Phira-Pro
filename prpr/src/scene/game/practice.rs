@@ -247,7 +247,6 @@ impl GameScene {
                     }
                     _ => return Ok(()),
                 }
-                practice::save_preferences(&self.res.config);
                 if let Some(kind) = restart {
                     self.practice_restart(tm, kind)?;
                 }
@@ -291,7 +290,6 @@ impl GameScene {
                 self.judge.set_grading(self.res.config.judge_grading);
                 self.judge.configure_health(&self.res.config, false);
                 self.practice_range_changed(tm)?;
-                practice::save_preferences(&self.res.config);
             }
             PracticeAction::Delete(i) => {
                 if i >= self.practice_bookmarks.len() {
@@ -398,9 +396,23 @@ impl GameScene {
             "practice_speed" => {
                 self.practice_target_speed = practice::clamp_speed(value);
                 // A manual change selects the actual playback rate immediately.
-                // The saved ramp can be enabled again from the drawer.
                 cfg.practice_ramp = false;
                 cfg.practice.adaptive.enabled = false;
+            }
+            "practice_flow_speed" => {
+                cfg.flow_speed = value.clamp(0.5, 4.);
+                restart = None;
+            }
+            "practice_note_scale" => {
+                let scale = value.clamp(0.8, 1.2);
+                self.res.emitter = crate::core::ParticleEmitter::new(&self.res.res_pack, scale, self.res.res_pack.info.hide_particles)?;
+                self.res.note_width = scale * crate::core::NOTE_WIDTH_RATIO_BASE as f32;
+                cfg.note_scale = scale;
+                restart = None;
+            }
+            "practice_fade_strength" => {
+                cfg.fade_strength = value.clamp(0., 1.);
+                restart = None;
             }
             "practice_target_accuracy" => cfg.practice.adaptive.accuracy = value.clamp(0., 1.),
             "practice_consecutive" => cfg.practice.adaptive.consecutive = value.round().clamp(1., 99.) as u32,
@@ -441,7 +453,6 @@ impl GameScene {
             }
             _ => return Ok(()),
         }
-        practice::save_preferences(&self.res.config);
         if let Some(kind) = restart {
             self.practice_restart(tm, kind)?;
         }

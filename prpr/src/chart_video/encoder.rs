@@ -13,6 +13,9 @@ pub(super) struct Encoder {
 
 impl Encoder {
     pub fn spawn(options: &VideoOptions, out: &Path, soundtrack: &Path, duration: f64) -> Result<Self> {
+        if let Some(path) = &options.ffmpeg_path {
+            return Self::spawn_with(path, options, out, soundtrack, duration).context("无法启动已检测的 FFmpeg");
+        }
         let mut errors = vec![];
         for program in ffmpeg_candidates() {
             match Self::spawn_with(&program, options, out, soundtrack, duration) {

@@ -737,9 +737,6 @@ async fn the_main() -> Result<()> {
                 get_data_mut().config.offset = offset;
                 save_data()?;
             }
-            if prpr::practice::take_preferences(&mut get_data_mut().config) {
-                save_data()?;
-            }
             // Any restore may replace history/HUD/blacklist files; drop their
             // caches even when `data.json` itself was not restored.
             if transfer::restore::take_caches_dirty() {
@@ -999,6 +996,19 @@ pub extern "C" fn Java_quad_1native_QuadNative_setTempDir(mut env: EnvUnowned, _
         let path = path.try_to_string(env)?;
         std::env::set_var("TMPDIR", path.clone());
         *CACHE_DIR.lock().unwrap() = Some(path);
+        Ok(())
+    })
+    .resolve::<jni::errors::ThrowRuntimeExAndDefault>();
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "C" fn Java_quad_1native_QuadNative_setFfmpegDirs(mut env: EnvUnowned, _class: JClass, native_libs: JString, files: JString) {
+    env.with_env(|env| -> jni::errors::Result<()> {
+        #[cfg(feature = "video")]
+        prpr::chart_video::set_android_ffmpeg_dirs(native_libs.try_to_string(env)?.into(), files.try_to_string(env)?.into());
+        #[cfg(not(feature = "video"))]
+        let _ = (env, native_libs, files);
         Ok(())
     })
     .resolve::<jni::errors::ThrowRuntimeExAndDefault>();

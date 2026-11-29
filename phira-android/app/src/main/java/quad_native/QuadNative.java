@@ -50,6 +50,7 @@ public abstract class QuadNative {
     public static native void setDataPath(String path);
 
     public static native void setTempDir(String path);
+    public static native void setFfmpegDirs(String nativeLibs, String files);
 
     public static native void setDpi(int dpi);
 

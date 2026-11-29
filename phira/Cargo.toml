@@ -101,9 +101,11 @@ sasa = { workspace = true, default-features = false, features = ["ohos"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.22.4"
+lzma-rust2 = { version = "0.25", default-features = false, features = ["std", "xz"] }
 ndk-context = "0.1"
 rustls-platform-verifier = "0.7"
 sasa = { workspace = true, default-features = false, features = ["oboe"] }
+tar = "0.4"
 
 [target.'cfg(target_os = "ios")'.dependencies]
 block2 = "0.6.2"

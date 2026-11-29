@@ -1,4 +1,4 @@
-//! Windows 编码器的检测、按需下载与应用内安装。
+//! Detect a working FFmpeg and install a platform-specific fallback on demand.
 use anyhow::{bail, ensure, Context, Result};
 use futures_util::StreamExt;
 use prpr::{
@@ -9,7 +9,6 @@ use sha2::{Digest, Sha256};
 use std::{
     fs::File,
     io::{Read, Seek, Write},
-    os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
@@ -19,15 +18,27 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(target_os = "windows")]
 const DOWNLOAD_URL: &str = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
+#[cfg(target_os = "windows")]
 const CHECKSUM_URL: &str = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip.sha256";
+#[cfg(target_os = "android")]
+const DOWNLOAD_URL: &str = "https://github.com/rhythmcache/ffmpeg-android/releases/download/build-264/ffmpeg-8.0-ee2eb6c-Static-android-arm64-v8a.zip";
+#[cfg(target_os = "android")]
+const ARCHIVE_DIGEST: &str = "a18551c916b3cb60c41930d0affdf44763497fe318ccec9555ab93097a9c28c8";
+
+#[cfg(target_os = "windows")]
+const EXECUTABLE: &str = "ffmpeg.exe";
+#[cfg(target_os = "android")]
+const EXECUTABLE: &str = "ffmpeg";
+
 const MAX_DOWNLOAD: u64 = 256 * 1024 * 1024;
 const MAX_EXECUTABLE: u64 = 512 * 1024 * 1024;
 
 enum State {
     Checking,
     Missing,
-    Ready,
+    Ready(PathBuf),
     Installing,
     Failed(String),
 }
@@ -42,7 +53,7 @@ struct Progress {
 
 pub(super) struct Ffmpeg {
     state: State,
-    task: Option<Task<Result<bool>>>,
+    task: Option<Task<Result<Option<PathBuf>>>>,
     progress: Arc<Progress>,
 }
 
@@ -51,7 +62,7 @@ impl Ffmpeg {
         Self {
             state: State::Checking,
             task: Some(Task::new(async {
-                tokio::task::spawn_blocking(|| ffmpeg_candidates().iter().any(|path| probe(path).unwrap_or(false)))
+                tokio::task::spawn_blocking(|| ffmpeg_candidates().into_iter().find(|path| probe(path).unwrap_or(false)))
                     .await
                     .context("检测任务失败")
             })),
@@ -59,16 +70,21 @@ impl Ffmpeg {
         }
     }
 
-    pub fn ready(&self) -> bool {
-        matches!(self.state, State::Ready)
+    pub fn path(&self) -> Option<&Path> {
+        if let State::Ready(path) = &self.state {
+            Some(path)
+        } else {
+            None
+        }
     }
+
 
     pub fn update(&mut self) {
         if let Some(result) = self.task.as_mut().and_then(Task::take) {
             self.task = None;
             self.state = match result {
-                Ok(true) => State::Ready,
-                Ok(false) => State::Missing,
+                Ok(Some(path)) => State::Ready(path),
+                Ok(None) => State::Missing,
                 Err(err) => State::Failed(format!("{err:#}")),
             };
         }
@@ -78,7 +94,7 @@ impl Ffmpeg {
         match &self.state {
             State::Checking => "正在检测 FFmpeg…".into(),
             State::Missing => "尚未找到可用的 FFmpeg。首次使用时下载，其他功能无需安装。".into(),
-            State::Ready => "FFmpeg 已就绪，可以导出视频。".into(),
+            State::Ready(_) => "FFmpeg 已就绪，可以导出视频。".into(),
             State::Failed(err) => format!("FFmpeg 安装失败：{err}。可重试下载，或自行安装后重新进入此页。"),
             State::Installing => {
                 if self.progress.stage.load(Ordering::Relaxed) > 0 {
@@ -112,7 +128,11 @@ impl Ffmpeg {
         } else if matches!(self.state, State::Missing | State::Failed(_)) {
             self.progress = Arc::default();
             let progress = Arc::clone(&self.progress);
-            self.task = Some(Task::new(async move { install(progress, managed_ffmpeg_path()).await.map(|()| true) }));
+            self.task = Some(Task::new(async move {
+                let executable = managed_ffmpeg_path();
+                install(progress, executable.clone()).await?;
+                Ok(Some(executable))
+            }));
             self.state = State::Installing;
         }
     }
@@ -131,35 +151,34 @@ fn check_cancel(progress: &Progress) -> Result<()> {
 
 /// 实际编码一小段静音黑帧，确认 H.264 与 AAC 都能使用。
 fn probe(path: &Path) -> Result<bool> {
-    let mut child = Command::new(path)
-        .creation_flags(0x0800_0000)
-        .args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-nostdin",
-            "-f",
-            "lavfi",
-            "-i",
-            "color=s=16x16:r=1",
-            "-f",
-            "lavfi",
-            "-i",
-            "anullsrc=r=8000:cl=mono",
-            "-t",
-            "0.04",
-            "-c:v",
-            "libx264",
-            "-c:a",
-            "aac",
-            "-f",
-            "null",
-            "-",
-        ])
-        .stdin(Stdio::null())
+    // Use raw video and a tiny WAV so the check also works without libavdevice.
+    let mut wav = tempfile::Builder::new().suffix(".wav").tempfile()?;
+    wav.write_all(b"RIFF\x64\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x40\x1f\x00\x00\x80\x3e\x00\x00\x02\x00\x10\x00data\x40\x00\x00\x00")?;
+    wav.write_all(&[0; 64])?;
+    wav.flush()?;
+    let mut command = Command::new(path);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    let mut child = command
+        .args(["-hide_banner", "-loglevel", "error", "-nostdin",
+            "-f", "rawvideo", "-pixel_format", "rgba", "-video_size", "16x16", "-framerate", "1",
+            "-i", "pipe:0", "-i"])
+        .arg(wav.path())
+        .args(["-c:v", "libx264", "-c:a", "aac", "-f", "null", "-"])
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        if let Err(err) = stdin.write_all(&[0; 16 * 16 * 4]) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(err.into());
+        }
+    }
     let started = Instant::now();
     loop {
         match child.try_wait() {
@@ -191,10 +210,15 @@ async fn install(progress: Arc<Progress>, executable: PathBuf) -> Result<()> {
         .read_timeout(Duration::from_secs(30))
         .timeout(Duration::from_secs(1800))
         .build()?;
-    let digest_response = client.get(CHECKSUM_URL).send().await?.error_for_status()?;
-    let digest_bytes = digest_response.bytes().await?;
-    ensure!(digest_bytes.len() <= 4096, "下载源返回的校验信息过大");
-    let expected = checksum(std::str::from_utf8(&digest_bytes)?)?;
+    #[cfg(target_os = "windows")]
+    let expected = {
+        let digest_response = client.get(CHECKSUM_URL).send().await?.error_for_status()?;
+        let digest_bytes = digest_response.bytes().await?;
+        ensure!(digest_bytes.len() <= 4096, "下载源返回的校验信息过大");
+        checksum(std::str::from_utf8(&digest_bytes)?)?
+    };
+    #[cfg(target_os = "android")]
+    let expected = checksum(ARCHIVE_DIGEST)?;
     check_cancel(&progress)?;
     let response = client.get(DOWNLOAD_URL).send().await?.error_for_status()?;
     let total = response.content_length().unwrap_or(0);
@@ -228,23 +252,27 @@ fn install_archive(archive: File, progress: &Progress, executable: &Path) -> Res
     let stage = tempfile::tempdir_in(directory)?;
     unpack(archive, stage.path())?;
     check_cancel(progress)?;
-    ensure!(probe(&stage.path().join("ffmpeg.exe"))?, "下载的 FFmpeg 无法运行或不支持 H.264/AAC");
+    let program = stage.path().join(EXECUTABLE);
+    #[cfg(target_os = "android")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700))?;
+    }
+    ensure!(probe(&program)?, "下载的 FFmpeg 无法运行或不支持 H.264/AAC");
     check_cancel(progress)?;
     for name in ["LICENSE", "README.txt"] {
         if stage.path().join(name).is_file() {
             std::fs::copy(stage.path().join(name), directory.join(name))?;
         }
     }
-    std::fs::write(
-        directory.join("SOURCE.txt"),
-        concat!(
-            "FFmpeg Windows essentials build by Gyan Doshi\n",
-            "Builds and source links: https://www.gyan.dev/ffmpeg/builds/\n",
-            "License: GPLv3. See LICENSE and README.txt.\n"
-        ),
-    )?;
+    std::fs::write(directory.join("SOURCE.txt"), DOWNLOAD_URL)?;
     let mut staged = tempfile::NamedTempFile::new_in(directory)?;
-    std::io::copy(&mut File::open(stage.path().join("ffmpeg.exe"))?, staged.as_file_mut())?;
+    std::io::copy(&mut File::open(program)?, staged.as_file_mut())?;
+    #[cfg(target_os = "android")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        staged.as_file().set_permissions(std::fs::Permissions::from_mode(0o700))?;
+    }
     staged.as_file().sync_all()?;
     check_cancel(progress)?;
     staged
@@ -255,6 +283,7 @@ fn install_archive(archive: File, progress: &Progress, executable: &Path) -> Res
 }
 
 /// 只输出固定文件名，压缩包里的目录结构不会成为本地写入路径。
+#[cfg(target_os = "windows")]
 fn unpack(archive: File, directory: &Path) -> Result<()> {
     let mut zip = zip::ZipArchive::new(archive).context("FFmpeg 下载包不是有效的 ZIP")?;
     let mut found = false;
@@ -263,10 +292,10 @@ fn unpack(archive: File, directory: &Path) -> Result<()> {
         let Some(path) = entry.enclosed_name() else {
             bail!("FFmpeg 下载包包含无效路径");
         };
-        let name = if path.ends_with("bin/ffmpeg.exe") {
+        let name = if path.ends_with(Path::new("bin").join(EXECUTABLE)) {
             ensure!(!found, "FFmpeg 下载包包含重复的程序文件");
             found = true;
-            "ffmpeg.exe"
+            EXECUTABLE
         } else if path.file_name().is_some_and(|name| name == "LICENSE") {
             "LICENSE"
         } else if path.file_name().is_some_and(|name| name == "README.txt") {
@@ -275,7 +304,7 @@ fn unpack(archive: File, directory: &Path) -> Result<()> {
             continue;
         };
         ensure!(entry.is_file() && !entry.is_symlink(), "FFmpeg 下载包包含无效文件");
-        let limit = if name == "ffmpeg.exe" { MAX_EXECUTABLE } else { 2 * 1024 * 1024 };
+        let limit = if name == EXECUTABLE { MAX_EXECUTABLE } else { 2 * 1024 * 1024 };
         ensure!(entry.size() > 0 && entry.size() <= limit, "FFmpeg 解压文件大小无效");
         let mut output = File::create(directory.join(name))?;
         let count = std::io::copy(&mut entry.by_ref().take(limit + 1), &mut output)?;
@@ -285,7 +314,28 @@ fn unpack(archive: File, directory: &Path) -> Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(target_os = "android")]
+fn unpack(archive: File, directory: &Path) -> Result<()> {
+    let mut zip = zip::ZipArchive::new(archive).context("FFmpeg 下载包不是有效的 ZIP")?;
+    std::io::copy(&mut zip.by_name("LICENSE")?.take(2 * 1024 * 1024), &mut File::create(directory.join("LICENSE"))?)?;
+    // Only extract the arm64 CLI from the pinned release. No install scripts are used.
+    let compressed = zip.by_name("ffmpeg.tar.xz")?;
+    let decoder = lzma_rust2::XzReader::new(compressed, false);
+    let mut archive = tar::Archive::new(decoder);
+    for entry in archive.entries()? {
+        let entry = entry?;
+        if entry.path()?.as_ref() == Path::new("bin/ffmpeg") {
+            ensure!(entry.header().entry_type().is_file() && entry.size() <= MAX_EXECUTABLE, "FFmpeg 程序文件无效");
+            let mut file = File::create(directory.join(EXECUTABLE))?;
+            let count = std::io::copy(&mut entry.take(MAX_EXECUTABLE + 1), &mut file)?;
+            ensure!((64..=MAX_EXECUTABLE).contains(&count), "FFmpeg 程序文件大小无效");
+            return Ok(());
+        }
+    }
+    bail!("FFmpeg 下载包缺少程序")
+}
+
+#[cfg(all(test, target_os = "windows"))]
 mod tests {
     use super::*;
 

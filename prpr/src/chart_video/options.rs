@@ -15,6 +15,8 @@ pub struct VideoOptions {
     pub hitsound: bool,
     pub show_hud: bool,
     pub sample_count: u32,
+    #[serde(skip)]
+    pub ffmpeg_path: Option<PathBuf>,
     /// Resolved by the caller. None selects the built-in resource pack.
     pub res_pack_path: Option<String>,
     #[serde(skip)]
@@ -34,6 +36,7 @@ impl Default for VideoOptions {
             hitsound: true,
             show_hud: false,
             sample_count: 4,
+            ffmpeg_path: None,
             res_pack_path: None,
             pass_rate_path: None,
             visuals: VisualOptions::default(),

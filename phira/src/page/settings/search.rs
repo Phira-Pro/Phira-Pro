@@ -122,7 +122,11 @@ pub fn catalog() -> Vec<(usize, String)> {
         })
         .map(|(tab, key)| (*tab, tl!(*key).into_owned()))
         .collect();
-    entries.extend([(4, "问题诊断".into()), (4, "热键管理".into())]);
+    entries.extend([
+        (0, crate::license::management_label().into()),
+        (4, "问题诊断".into()),
+        (4, "热键管理".into()),
+    ]);
     entries
 }
 

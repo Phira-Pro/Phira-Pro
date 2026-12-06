@@ -78,6 +78,11 @@ tasks.register('cargoNdkBuild') {
     inputs.files(fileTree("${repoRoot}/scripts/editor"), fileTree("${repoRoot}/phira/locales"), fileTree("${repoRoot}/prpr/locales"), file("${repoRoot}/LICENSE"))
     inputs.files(file("${repoRoot}/phira/Cargo.toml"), file("${repoRoot}/prpr/Cargo.toml"), file("${repoRoot}/prpr-avc/Cargo.toml"), file("${repoRoot}/rust-toolchain.toml"))
     inputs.property('rustflags', System.getenv('RUSTFLAGS') ?: '')
+    inputs.property('licenseUrl', System.getenv('PHIRA_PRO_LICENSE_URL') ?: '')
+    inputs.property('licensePublicKey', System.getenv('PHIRA_PRO_LICENSE_PUBLIC_KEY') ?: '')
+    if (System.getenv('PHIRA_PRO_LICENSE_TEST_CA')) {
+        inputs.file(System.getenv('PHIRA_PRO_LICENSE_TEST_CA'))
+    }
     inputs.property('ndkDir', ndkDir)
     // Cargo embeds GIT_HASH. A new commit must invalidate Gradle's task cache
     // even when it only changed files outside the Rust source directories.

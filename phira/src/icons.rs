@@ -43,6 +43,11 @@ pub struct Icons {
 
 impl Icons {
     pub async fn new() -> Result<Self> {
+        let cached_back = TEX_ICON_BACK.with(|texture| texture.borrow().clone());
+        let back = match cached_back {
+            Some(texture) => texture,
+            None => load_texture("back.png").await?.into(),
+        };
         Ok(Self {
             icon: load_texture("icon.png").await?.into(),
             play: load_texture("resume.png").await?.into(),
@@ -52,7 +57,7 @@ impl Icons {
             msg: load_texture("message.png").await?.into(),
             settings: load_texture("settings.png").await?.into(),
             lang: load_texture("language.png").await?.into(),
-            back: TEX_ICON_BACK.with(|it| it.borrow().clone().unwrap()),
+            back,
             download: load_texture("download.png").await?.into(),
             user: load_texture("user.png").await?.into(),
             info: load_texture("info.png").await?.into(),

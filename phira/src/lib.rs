@@ -46,6 +46,7 @@ pub(crate) fn apply_log_storage_limit(mib: u16) {
     }
 }
 mod icons;
+mod license;
 mod images;
 mod login;
 mod menu_music;
@@ -526,8 +527,6 @@ async fn the_main() -> Result<()> {
     startup::stage("saved data migration");
     data.init().await?;
     set_data(data);
-    startup::stage("plugins");
-    plugins::init();
     prpr::practice::tools::register(practice_tools::open);
     prpr::practice::set_storage(std::path::PathBuf::from(&dir).join("practice-bookmarks.json"));
     startup::stage("display refresh rate");
@@ -615,8 +614,13 @@ async fn the_main() -> Result<()> {
 
     // Bold headings also need the builtin CJK fallback when the imported font
     // contains Latin only. The custom font is already in the main painter.
-    startup::stage("audio and main scene");
-    let mut main = Main::new(Box::new(MainScene::new(reference).await?), TimeManager::default(), None).await?;
+    startup::stage("device authorization");
+    let gate = license::Gate::new()?;
+    let gate_icons = std::sync::Arc::new(icons::Icons::new().await?);
+    let authorization_scene = || Box::new(license::Screen::new(gate.clone(), std::sync::Arc::clone(&gate_icons)));
+    let mut main = Main::new(authorization_scene(), TimeManager::default(), None).await?;
+    let mut in_application = false;
+    let mut plugins_initialized = false;
     startup::stage("running");
 
     let tm = TimeManager::default();
@@ -660,6 +664,7 @@ async fn the_main() -> Result<()> {
                 }
             }
             Some(false) => {
+                gate.refresh();
                 if main.paused() {
                     info!("app resumed (foregrounded)");
                     main.resume()?;
@@ -691,6 +696,7 @@ async fn the_main() -> Result<()> {
                 }
             }
             if resumed {
+                gate.refresh();
                 info!("app resumed (foregrounded)");
                 main.resume()?;
                 fps_times.clear();
@@ -703,6 +709,24 @@ async fn the_main() -> Result<()> {
             }
             next_frame().await;
             continue;
+        }
+
+        if !crash_scene {
+            gate.tick();
+            let manage = gate.open_management();
+            if in_application && (manage || !gate.authorized()) {
+                main.replace_scene(authorization_scene());
+                in_application = false;
+            }
+            if !in_application && gate.take_enter() {
+                if !plugins_initialized {
+                    startup::stage("plugins");
+                    plugins::init();
+                    plugins_initialized = true;
+                }
+                main.replace_scene(Box::new(MainScene::new(reference.clone()).await?));
+                in_application = true;
+            }
         }
 
         // Poll for a crash record only once we are about to render: while
@@ -760,7 +784,7 @@ async fn the_main() -> Result<()> {
                 profile_update = render.duration_since(work).as_secs_f64() * 1000.;
             }
             main.render(&mut painter)?;
-            if !main.suppresses_overlays() {
+            if in_application && !main.suppresses_overlays() {
                 let mut ui = prpr::ui::Ui::new(&mut painter, None);
                 macroquad::prelude::set_camera(&ui.camera());
                 plugins::render(&mut ui, tm.real_time());

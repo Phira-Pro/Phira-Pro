@@ -41,6 +41,22 @@ import org.json.JSONObject;
 /** 游戏主 Activity：只做胶水，游戏本体在 libphira.so。 */
 public class MainActivity extends AppCompatActivity {
     @androidx.annotation.Keep
+    public String licenseDeviceSeed() {
+        try {
+            return LicenseDevice.seed(this);
+        } catch (Exception e) {
+            Log.w(TAG, "Device key is unavailable");
+            return "";
+        }
+    }
+
+    @androidx.annotation.Keep
+    public String licensePlatformId() {
+        String id = android.provider.Settings.Secure.getString(getContentResolver(), android.provider.Settings.Secure.ANDROID_ID);
+        return id != null && !id.equalsIgnoreCase("9774d56d682e549c") ? id : "";
+    }
+
+    @androidx.annotation.Keep
     public boolean copyTextToClipboard(String text) {
         try {
             ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);

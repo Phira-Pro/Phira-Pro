@@ -101,6 +101,8 @@ Rust 工具链镜像不替代 Cargo 的 crate 和 Git 依赖下载。使用代�
 3. 在 Releases 页面选择这个 Tag，填写更新说明并发布 Release；标记为预发布版也会构建。
 4. 工作流检查版本、Release 状态和 Tag 提交，随后并行调用桌面、Android 和 iOS 工作流。各平台固定构建同一个提交 SHA。全部成功后才开始向该 Release 上传完整附件集。
 
+分发正式包时，请在下载页保留指向该构建对应 Tag 或提交的源码入口，让接收者无需激活即可获取客户端授权逻辑和构建脚本。正式包默认使用生产授权地址与仓库里的签名公钥。`PHIRA_PRO_LICENSE_URL`、`PHIRA_PRO_LICENSE_TEST_CA` 和 `PHIRA_PRO_LICENSE_PUBLIC_KEY` 用于指定本地验收服务，验收包与正式发布附件分开保存。
+
 以当前版本为例，附件为：
 
 | 平台 | 附件 |

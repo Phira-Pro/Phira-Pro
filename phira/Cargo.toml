@@ -55,6 +55,7 @@ pollster = { workspace = true }
 prpr = { workspace = true, features = ["log"], default-features = false }
 prpr-l10n = { workspace = true }
 rand = { workspace = true }
+ring = "0.17.14"
 regex = { workspace = true }
 rhai = { version = "=1.26.1", features = ["serde", "sync"] }
 rpen-host = { path = "../rpen-host" }
@@ -112,6 +113,12 @@ block2 = "0.6.2"
 objc2 = { workspace = true }
 objc2-foundation = { workspace = true }
 objc2-ui-kit = { workspace = true, features = ["block2"] }
+
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+security-framework = "3"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Registry"] }
 
 [build-dependencies]
 dotenv-build = "0.1"

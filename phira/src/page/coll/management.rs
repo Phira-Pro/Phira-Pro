@@ -1,7 +1,66 @@
 //! Local pack management shares the collection page's dialogs and chart picker.
 use super::*;
+use crate::page::{request_export, resolve_export, take_export, ExportConfig};
+use std::{fs::File, io::Write};
+
+pub(super) enum Export {
+    Preparing(String, Task<Result<File>>),
+    Choosing(File),
+    Writing(Task<Result<()>>),
+}
+
+fn write_export(mut archive: File, config: ExportConfig) -> Result<()> {
+    let ExportConfig { mut file, deleter } = config;
+    let result = std::io::copy(&mut archive, &mut file).and_then(|_| file.flush());
+    drop(file);
+    if result.is_err() {
+        if let Err(err) = deleter() {
+            tracing::warn!(?err, "could not clean up incomplete song pack export");
+        }
+    }
+    result.map_err(Into::into)
+}
 
 impl CollectionPage {
+    pub(super) fn export_busy(&self) -> bool {
+        matches!(self.export, Some(Export::Preparing(..) | Export::Writing(_)))
+    }
+
+    pub(super) fn update_export(&mut self) {
+        let Some(export) = self.export.take() else { return };
+        self.export = match export {
+            Export::Preparing(name, mut task) => match task.take() {
+                None => Some(Export::Preparing(name, task)),
+                Some(Ok(archive)) => request_export(name).then_some(Export::Choosing(archive)),
+                Some(Err(err)) => {
+                    show_error(err.context("无法打包曲包"));
+                    None
+                }
+            },
+            Export::Choosing(archive) => match take_export() {
+                None => Some(Export::Choosing(archive)),
+                Some(Ok(config)) => Some(Export::Writing(Task::new(async move {
+                    tokio::task::spawn_blocking(move || write_export(archive, config)).await?
+                }))),
+                Some(Err(err)) => {
+                    show_error(anyhow::Error::new(err).context("无法创建导出文件"));
+                    None
+                }
+            },
+            Export::Writing(mut task) => match task.take() {
+                None => Some(Export::Writing(task)),
+                Some(Ok(())) => {
+                    resolve_export();
+                    None
+                }
+                Some(Err(err)) => {
+                    show_error(err.context("导出曲包失败"));
+                    None
+                }
+            },
+        };
+    }
+
     pub(super) fn cancel_card_touches(&mut self) {
         self.plus.cancel();
         for card in &mut self.cards {
@@ -20,11 +79,16 @@ impl CollectionPage {
         self.managing = Some(pack.clone());
         let action = self.action.clone();
         Dialog::plain("管理曲包", format!("{}\n编辑曲目只调整分组。删除曲包也会保留本地谱面文件。", pack.name))
-            .buttons(vec!["取消".into(), "编辑名称".into(), "编辑曲目".into(), "删除曲包".into()])
+            .buttons(vec!["取消".into(), "编辑名称".into(), "编辑曲目".into(), "导出曲包".into(), "删除曲包".into()])
             .listener(move |_, index| {
-                if (1..=3).contains(&index) {
-                    action.store(index as u8 + 2, Ordering::Relaxed);
-                }
+                let next = match index {
+                    1 => 3,
+                    2 => 4,
+                    3 => 7,
+                    4 => 5,
+                    _ => 0,
+                };
+                action.store(next, Ordering::Relaxed);
                 false
             })
             .show();
@@ -94,6 +158,13 @@ impl CollectionPage {
                     Err(err) => show_error(err),
                 }
                 self.managing = None;
+            }
+            7 => {
+                let name = sanitize_filename::sanitize(&pack.name);
+                let name = if name.is_empty() { "曲包".to_owned() } else { name };
+                self.export = Some(Export::Preparing(format!("{name}.zip"), Task::new(async move {
+                    tokio::task::spawn_blocking(move || songpacks::export(&pack)).await?
+                })));
             }
             _ => {}
         }

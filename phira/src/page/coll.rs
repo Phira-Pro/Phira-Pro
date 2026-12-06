@@ -50,6 +50,7 @@ pub struct CollectionPage {
     import_waiting: bool,
     import_task: Option<Task<Result<songpacks::ImportResult>>>,
     import_warnings: Vec<String>,
+    export: Option<management::Export>,
     official_cover: Option<prpr::ext::SafeTexture>,
     official_task: prpr::ext::LocalTask<Result<NextScene>>,
     next_scene: Option<NextScene>,
@@ -72,6 +73,7 @@ impl CollectionPage {
             import_waiting: false,
             import_task: None,
             import_warnings: Vec::new(),
+            export: None,
             official_cover: if cfg!(closed) {
                 Some(crate::load_res_tex("res/chap/c1/cover").await)
             } else {
@@ -150,9 +152,10 @@ impl Page for CollectionPage {
         self.reload()
     }
     fn on_back_pressed(&mut self, _s: &mut SharedState) -> bool {
-        if self.import_task.is_some() || self.official_task.is_some() {
+        if self.import_task.is_some() || self.official_task.is_some() || self.export_busy() {
             return true;
         }
+        self.export = None;
         if self.choose.is_some() {
             self.cancel_selection();
             true
@@ -162,7 +165,7 @@ impl Page for CollectionPage {
         }
     }
     fn touch(&mut self, touch: &Touch, s: &mut SharedState) -> Result<bool> {
-        if self.import_task.is_some() || self.official_task.is_some() {
+        if self.import_task.is_some() || self.official_task.is_some() || self.export_busy() {
             return Ok(true);
         }
         if let Some(view) = &mut self.choose {
@@ -287,7 +290,7 @@ impl Page for CollectionPage {
             2 => {
                 self.start_selection(None, s);
             }
-            action @ 3..=6 => self.manage_action(action, s)?,
+            action @ 3..=7 => self.manage_action(action, s)?,
             _ => {}
         }
         if let Some(view) = &mut self.choose {
@@ -339,6 +342,7 @@ impl Page for CollectionPage {
                 }
             }
         }
+        self.update_export();
         Ok(())
     }
     fn render(&mut self, ui: &mut Ui, s: &mut SharedState) -> Result<()> {
@@ -405,6 +409,15 @@ impl Page for CollectionPage {
     fn render_top(&mut self, ui: &mut Ui, s: &mut SharedState) -> Result<()> {
         if self.import_task.is_some() {
             ui.full_loading("正在导入曲包", s.t);
+        } else if self.export_busy() {
+            ui.full_loading("正在导出曲包", s.t);
+        }
+        Ok(())
+    }
+    #[cfg(target_os = "android")]
+    fn resume(&mut self) -> Result<()> {
+        if matches!(self.export, Some(management::Export::Choosing(_))) && !super::export_pending() {
+            self.export = None;
         }
         Ok(())
     }

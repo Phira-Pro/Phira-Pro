@@ -1,13 +1,60 @@
 //! Local song packs are references to library charts, independent of favourites.
 use crate::{data::LocalChart, dir};
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::File,
-    io::{Cursor, Write},
+    io::{Cursor, Read, Seek, Write},
     path::{Path, PathBuf},
 };
 use uuid::Uuid;
+use zip::{result::ZipError, write::SimpleFileOptions, ZipArchive, ZipWriter};
+
+const MANIFEST: &str = "info.txt";
+const PACK_FORMAT: &str = "phira-pro-songpack-v1";
+const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
+
+#[derive(Serialize, Deserialize)]
+struct PackInfo {
+    format: String,
+    name: String,
+    count: usize,
+    charts: Vec<String>,
+}
+
+fn read_pack_info(zip: &mut ZipArchive<File>) -> Result<Option<PackInfo>> {
+    let entry = match zip.by_name(MANIFEST) {
+        Ok(entry) if entry.is_file() => entry,
+        Ok(_) | Err(ZipError::FileNotFound) => return Ok(None),
+        Err(err) => return Err(err.into()),
+    };
+    let mut bytes = Vec::new();
+    entry.take(MAX_MANIFEST_BYTES + 1).read_to_end(&mut bytes)?;
+    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
+    if bytes.iter().copied().find(|byte| !byte.is_ascii_whitespace()) != Some(b'{') {
+        return Ok(None); // The legacy chart info.txt uses plain key/value lines.
+    }
+    ensure!(bytes.len() as u64 <= MAX_MANIFEST_BYTES, "曲包 info.txt 超过大小限制");
+    let mut info: PackInfo = serde_json::from_slice(bytes).context("曲包 info.txt 格式无效")?;
+    ensure!(info.format == PACK_FORMAT, "不支持的曲包格式");
+    info.name = validated_name(&info.name)?;
+    ensure!(info.count > 0 && info.count == info.charts.len(), "曲包谱面数量与清单不一致");
+    let mut names = std::collections::HashSet::new();
+    for name in &info.charts {
+        let valid = !name.contains(['/', '\\', ':', '\0'])
+            && Path::new(name)
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("pez") || ext.eq_ignore_ascii_case("zip"));
+        ensure!(valid, "曲包清单必须填写 ZIP 根目录下的 .pez 或 .zip 文件名");
+        ensure!(names.insert(name.to_lowercase()), "曲包清单包含重复的谱面文件名");
+    }
+    for name in &info.charts {
+        ensure!(zip.by_name(name).with_context(|| format!("曲包缺少谱面 {name}"))?.is_file(), "曲包内的 {name} 不是文件");
+    }
+    ensure!(zip.len() == info.count + 1, "曲包包含未列入清单的文件或目录");
+    Ok(Some(info))
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct SongPack {
@@ -106,6 +153,47 @@ pub fn paths_for_refs(charts: &[crate::client::ChartRef]) -> Result<Vec<String>>
         .collect()
 }
 
+/// Prepare a portable archive before writing to a platform save destination.
+pub fn export(pack: &SongPack) -> Result<File> {
+    ensure!(!pack.id.is_nil() && !pack.charts.is_empty(), "曲包中没有可导出的谱面");
+    let name = validated_name(&pack.name)?;
+    let library = PathBuf::from(dir::charts()?).canonicalize()?;
+    let sources = pack
+        .charts
+        .iter()
+        .enumerate()
+        .map(|(index, path)| -> Result<PathBuf> {
+            let path = library.join(path).canonicalize().with_context(|| format!("曲包第 {} 张谱面已不在本地", index + 1))?;
+            ensure!(path != library && path.starts_with(&library) && path.is_dir(), "曲包第 {} 张谱面路径无效", index + 1);
+            Ok(path)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let info = PackInfo {
+        format: PACK_FORMAT.into(),
+        name,
+        count: sources.len(),
+        charts: (1..=sources.len()).map(|index| format!("{index:04}.pez")).collect(),
+    };
+    let manifest = serde_json::to_vec_pretty(&info)?;
+    ensure!(manifest.len() as u64 <= MAX_MANIFEST_BYTES, "曲包 info.txt 超过大小限制");
+    let mut output = ZipWriter::new(tempfile::tempfile()?);
+    output.start_file(MANIFEST, SimpleFileOptions::default())?;
+    output.write_all(&manifest)?;
+    for (index, (source, filename)) in sources.into_iter().zip(&info.charts).enumerate() {
+        for entry in walkdir::WalkDir::new(&source) {
+            ensure!(!entry?.file_type().is_symlink(), "第 {} 张谱面含有符号链接，无法安全导出", index + 1);
+        }
+        let mut chart = tempfile::tempfile()?;
+        crate::scene::compress_folder(&source, &mut chart).with_context(|| format!("无法打包第 {} 张谱面", index + 1))?;
+        chart.rewind()?;
+        output.start_file(filename, SimpleFileOptions::default().large_file(true))?;
+        std::io::copy(&mut chart, &mut output)?;
+    }
+    let mut file = output.finish()?;
+    file.rewind()?;
+    Ok(file)
+}
+
 /// Import each nested chart through the production importer; returned charts are
 /// registered on the UI thread only after the entire archive has succeeded.
 pub struct ImportResult {
@@ -114,14 +202,29 @@ pub struct ImportResult {
     pub warnings: Vec<String>,
 }
 pub async fn import(path: PathBuf) -> Result<ImportResult> {
+    let mut zip = ZipArchive::new(File::open(&path)?)?;
+    if let Some(info) = read_pack_info(&mut zip)? {
+        let packages = info.charts.into_iter().map(|name| {
+            let mut file = tempfile::tempfile()?;
+            std::io::copy(&mut zip.by_name(&name)?, &mut file)?;
+            file.rewind()?;
+            Ok((file, name))
+        });
+        return import_packages(info.name, packages).await;
+    }
     let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("新曲包").to_owned();
     let stage = tempfile::tempdir()?;
     let directory = prpr::dir::Dir::new(stage.path())?;
-    prpr::ext::unzip_into(File::open(path)?, &directory, false)?;
+    prpr::ext::unzip_into(zip.into_inner(), &directory, false)?;
+    let packages = legacy_packages(stage.path())?;
+    import_packages(name, packages.into_iter().map(Ok)).await
+}
+
+fn legacy_packages(stage: &Path) -> Result<Vec<(File, String)>> {
     let mut archives = Vec::new();
     let mut roots = std::collections::BTreeSet::new();
     let mut raw = Vec::new();
-    for entry in walkdir::WalkDir::new(stage.path()) {
+    for entry in walkdir::WalkDir::new(stage) {
         let entry = entry?;
         if !entry.file_type().is_file() {
             continue;
@@ -157,8 +260,7 @@ pub async fn import(path: PathBuf) -> Result<ImportResult> {
     for root in &roots {
         let mut file = tempfile::tempfile()?;
         crate::scene::compress_folder(root, &mut file)?;
-        use std::io::{Seek, SeekFrom};
-        file.seek(SeekFrom::Start(0))?;
+        file.rewind()?;
         packages.push((file, root.file_name().unwrap_or_default().to_string_lossy().into_owned()));
     }
     for chart in raw.into_iter().filter(|p| !roots.iter().any(|r| p.starts_with(r))) {
@@ -205,20 +307,21 @@ pub async fn import(path: PathBuf) -> Result<ImportResult> {
         let bytes = output.finish()?.into_inner();
         let mut file = tempfile::tempfile()?;
         file.write_all(&bytes)?;
-        use std::io::{Seek, SeekFrom};
-        file.seek(SeekFrom::Start(0))?;
+        file.rewind()?;
         packages.push((file, info.name));
     }
-    if packages.is_empty() {
-        bail!("压缩包中未找到可导入的谱面");
-    }
+    Ok(packages)
+}
+
+async fn import_packages(name: String, packages: impl IntoIterator<Item = Result<(File, String)>>) -> Result<ImportResult> {
     let mut charts: Vec<LocalChart> = Vec::new();
     let mut notices = std::collections::BTreeSet::new();
-    for (file, source) in packages {
-        match crate::scene::import_chart(file)
-            .await
-            .with_context(|| format!("无法导入曲包内的 {source}"))
-        {
+    for package in packages {
+        let result = match package {
+            Ok((file, source)) => crate::scene::import_chart(file).await.with_context(|| format!("无法导入曲包内的 {source}")),
+            Err(err) => Err(err),
+        };
+        match result {
             Ok((chart, warnings)) => {
                 if let Some(message) = crate::scene::parse_warnings_to_string(&warnings) {
                     notices.insert(message);
@@ -238,6 +341,7 @@ pub async fn import(path: PathBuf) -> Result<ImportResult> {
             }
         }
     }
+    ensure!(!charts.is_empty(), "压缩包中未找到可导入的谱面");
     Ok(ImportResult {
         name,
         charts,
@@ -286,6 +390,44 @@ mod tests {
             let pack = create(name, vec![paths[0].clone(), paths[1].clone(), paths[0].clone()]).unwrap();
             assert_eq!(pack.charts, paths);
             assert_eq!(load().unwrap()[0].charts, paths);
+
+            let library = PathBuf::from(dir::charts().unwrap());
+            let titles = ["Pack QA First", "Pack QA Second"];
+            for (path, title) in paths.iter().zip(titles) {
+                let info_file = library.join(path).join("info.yml");
+                let mut info: prpr::info::ChartInfo = serde_yaml::from_slice(&std::fs::read(&info_file).unwrap()).unwrap();
+                info.name = title.into();
+                std::fs::write(info_file, serde_yaml::to_string(&info).unwrap()).unwrap();
+            }
+            let share = SongPack {
+                id: pack.id,
+                name: "可分享的曲包".into(),
+                charts: paths.iter().rev().cloned().collect(),
+            };
+            let exported = export(&share).unwrap();
+            let mut archive = ZipArchive::new(exported).unwrap();
+            assert_eq!(archive.len(), 3);
+            let info = read_pack_info(&mut archive).unwrap().unwrap();
+            assert_eq!(info.name, share.name);
+            assert_eq!(info.count, 2);
+            assert_eq!(info.charts, ["0001.pez", "0002.pez"]);
+
+            // Archive order and file names can disagree with the published order.
+            let input = root.path().join("重命名的曲包文件.zip");
+            let mut outer = ZipWriter::new(File::create(&input).unwrap());
+            let reordered = PackInfo { charts: vec!["z.pez".into(), "a.zip".into()], ..info };
+            outer.start_file(MANIFEST, SimpleFileOptions::default()).unwrap();
+            serde_json::to_writer(&mut outer, &reordered).unwrap();
+            for (name, source) in [("a.zip", "0002.pez"), ("z.pez", "0001.pez")] {
+                outer.start_file(name, SimpleFileOptions::default()).unwrap();
+                std::io::copy(&mut archive.by_name(source).unwrap(), &mut outer).unwrap();
+            }
+            outer.finish().unwrap();
+            let reimported = import(input).await.unwrap();
+            assert_eq!(reimported.name, share.name);
+            assert_eq!(reimported.charts.iter().map(|chart| chart.info.name.as_str()).collect::<Vec<_>>(), [titles[1], titles[0]]);
+            assert!(export(&SongPack { charts: vec!["custom/missing".into()], ..share }).is_err());
+
             let bad = root.path().join("bad.zip");
             let mut zip = zip::ZipWriter::new(File::create(&bad).unwrap());
             zip.start_file("../../escape.pez", zip::write::SimpleFileOptions::default()).unwrap();

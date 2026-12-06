@@ -390,6 +390,25 @@ fn parse_line_color(r: &mut BpmList, texture: &str, events: Option<&[RPEEvent<RG
     parse_events(r, events.unwrap_or_default(), Some(default), bezier_map)
 }
 
+fn parse_layered_alpha(r: &mut BpmList, layers: &[Option<RPEEventLayer>], bezier_map: &BezierMap) -> Result<AnimFloat> {
+    let mut tracks = Vec::new();
+    for (index, layer) in layers.iter().enumerate() {
+        let Some(events) = layer.as_ref().and_then(|layer| layer.alpha_events.as_deref()).filter(|events| !events.is_empty()) else {
+            continue;
+        };
+        // A late opacity event on an additive layer contributes nothing before
+        // it starts. Keep the base layer's authored starting opacity.
+        let before = (index > 0 && events[0].start_time.beats() > 0.).then_some(0.);
+        tracks.push(parse_events(r, events, before, bezier_map)?);
+    }
+    if tracks.is_empty() {
+        return Ok(AnimFloat::fixed(0.));
+    }
+    let mut alpha = AnimFloat::chain(tracks);
+    alpha.map_value(|value| value * (1. / 255.));
+    Ok(alpha)
+}
+
 fn parse_speed_events(r: &mut BpmList, rpe: &[RPEEventLayer], bezier_map: &BezierMap, max_time: f64, mode: SpeedEasingMode) -> Result<AnimFloat> {
     let layers: Vec<_> = rpe.iter().filter_map(|it| it.speed_events.as_ref()).collect();
     if layers.is_empty() {
@@ -715,6 +734,8 @@ async fn parse_judge_line(
     line_texture_map: &mut HashMap<String, SafeTexture>,
     load_visuals: bool,
 ) -> Result<JudgeLine> {
+    let alpha = parse_layered_alpha(r, &rpe.event_layers, bezier_map)
+        .with_context(|| ptl!("type-events-parse-failed", "type" => "alpha"))?;
     let event_layers: Vec<_> = rpe.event_layers.into_iter().flatten().collect();
     fn events_with_factor(
         r: &mut BpmList,
@@ -745,7 +766,7 @@ async fn parse_judge_line(
     let cache = JudgeLineCache::new(&mut notes);
     let line = JudgeLine {
         object: Object {
-            alpha: events_with_factor(r, &event_layers, |it| &it.alpha_events, 1. / 255., "alpha", bezier_map)?,
+            alpha,
             rotation: events_with_factor(r, &event_layers, |it| &it.rotate_events, -1., "rotate", bezier_map)?,
             translation: AnimVector(
                 events_with_factor(r, &event_layers, |it| &it.move_x_events, 2. / RPE_WIDTH, "move X", bezier_map)?,
@@ -1415,6 +1436,38 @@ mod block_area_tests {
                         assert!((actual - expected).abs() < 1e-6, "line={id} time={time} rpen={rpen}: {actual} != {expected}");
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn late_additive_alpha_does_not_draw_an_opening_line() {
+        let mut raw = chart_json(120.);
+        raw["META"]["RPEVersion"] = json!(141);
+        let template = raw["judgeLineList"][0].clone();
+        raw["judgeLineList"] = json!([template.clone(), template.clone(), template.clone(), template]);
+        let transparent = json!({"alphaEvents":[{"startTime":[0,0,1],"endTime":[1,0,1],"start":0,"end":0}]});
+        let late = json!({"alphaEvents":[{"startTime":[100,0,1],"endTime":[102,0,1],"start":255,"end":0,"easingType":1}]});
+        for (line, layers) in raw["judgeLineList"].as_array_mut().unwrap().iter_mut().zip([
+            json!([transparent, late.clone()]),
+            json!([null, late.clone()]),
+            json!([late]),
+            json!([{"alphaEvents":[]}, {"alphaEvents":[]}]),
+        ]) {
+            line["eventLayers"] = layers;
+        }
+        let mut chart = read_chart(raw).unwrap();
+        for (time, expectations) in [
+            (0., [0., 0., 1., 0.]),
+            (49.99, [0., 0., 1., 0.]),
+            (50., [1., 1., 1., 0.]),
+            (50.5, [0.5, 0.5, 0.5, 0.]),
+            (51., [0., 0., 0., 0.]),
+            (10., [0., 0., 1., 0.]),
+        ] {
+            for (line, expected) in chart.lines.iter_mut().zip(expectations) {
+                line.object.set_time(time);
+                assert_eq!(line.object.alpha.now_opt(), Some(expected), "line opacity at {time}s");
             }
         }
     }

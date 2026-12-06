@@ -173,8 +173,13 @@ fn verify_management(page: &mut CollectionPage, s: &mut SharedState, painter: &m
     for (w, h, name) in [(960, 720, "manage-tablet"), (1280, 720, "manage-wide"), (1280, 548, "manage-phone")] {
         render(page, s, painter, background.clone(), w, h, name);
     }
+    // Check the export entry without opening the platform save dialog.
+    tap_dialog(s, vec2(0.196, 0.155));
+    assert_eq!(page.action.swap(0, Ordering::Relaxed), 7);
+    page.open_management(index, s.rt);
+    render(page, s, painter, background.clone(), 1280, 548, "manage-phone");
     // The rendered phone menu's third button enters the real chart picker.
-    tap_dialog(s, vec2(0.12, 0.155));
+    tap_dialog(s, vec2(0., 0.155));
     assert_eq!(page.action.load(Ordering::Relaxed), 4);
     page.update(s).unwrap();
     assert_eq!(page.editing, Some(pack.id));

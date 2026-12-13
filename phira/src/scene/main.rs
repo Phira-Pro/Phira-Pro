@@ -33,13 +33,14 @@ use sasa::AudioClip;
 use std::{
     any::Any,
     cell::RefCell,
+    collections::VecDeque,
     fs::File,
     io::{BufReader, Read, Seek, SeekFrom},
     mem,
     path::{Component, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc,
+        mpsc, Arc, Mutex,
     },
     thread_local,
     time::{Duration, Instant},
@@ -48,6 +49,26 @@ use tempfile::tempfile;
 use uuid::Uuid;
 
 const LOW_PASS: f32 = 0.95;
+
+pub(crate) enum ExternalImport {
+    Auto,
+    #[cfg(target_os = "android")]
+    Chart,
+    #[cfg(target_os = "android")]
+    ResourcePack,
+}
+
+static EXTERNAL_IMPORTS: Mutex<VecDeque<(ExternalImport, String)>> = Mutex::new(VecDeque::new());
+
+pub(crate) fn queue_external_import(kind: ExternalImport, path: String) {
+    EXTERNAL_IMPORTS.lock().unwrap().push_back((kind, path));
+}
+
+fn is_resource_pack(path: &str) -> bool {
+    File::open(path).map(BufReader::new).map(zip::ZipArchive::new).is_ok_and(|archive| {
+        archive.is_ok_and(|zip| !has_lane_entries(&zip) && zip.index_for_name("info.yml").is_some() && zip.index_for_name("click.png").is_some())
+    })
+}
 
 /// Phira Pro：把图片缩到很小再当纹理放大画出来（线性过滤）＝一次廉价的模糊。
 /// 供「服务器列表」浮层当磨砂背景用，避免浮层内容与背后界面糊在一起。
@@ -601,21 +622,29 @@ impl Scene for MainScene {
         if let Some(dialog) = &mut self.lane_import {
             dialog.update();
         }
-        if let Some((id, file)) = take_file() {
+        let mut selected_file = take_file();
+        if selected_file.is_none()
+            && self.import_task.is_none() && self.import_source.is_none() && self.lane_import.is_none()
+            && self.batch_import_task.is_none() && self.deeplink_dl.is_none()
+            && DIALOG.with(|it| it.borrow().is_none())
+        {
+            let external = EXTERNAL_IMPORTS.lock().unwrap().pop_front();
+            selected_file = external.map(|(kind, file)| {
+                let id = match kind {
+                    ExternalImport::Auto => "_import_auto",
+                    #[cfg(target_os = "android")]
+                    ExternalImport::Chart => "_import",
+                    #[cfg(target_os = "android")]
+                    ExternalImport::ResourcePack => "_import_respack",
+                };
+                (id.to_owned(), file)
+            });
+        }
+        if let Some((mut id, file)) = selected_file {
+            if id == "_import_auto" {
+                id = if is_resource_pack(&file) { "_import_respack" } else { "_import" }.to_owned();
+            }
             match id.as_str() {
-                "_import_auto" => {
-                    let new_id = match File::open(&file).map(BufReader::new).map(zip::ZipArchive::new) {
-                        Ok(Ok(zip)) => {
-                            if !has_lane_entries(&zip) && zip.file_names().any(|name| name.ends_with("click.png")) {
-                                "_import_respack"
-                            } else {
-                                "_import"
-                            }
-                        }
-                        _ => "_import",
-                    };
-                    return_file(new_id.to_owned(), file);
-                }
                 "_import" => {
                     if self.import_task.is_none() && self.import_source.is_none() && self.lane_import.is_none() && self.deeplink_dl.is_none() {
                         self.import_source = Some(Task::new(async move { read_import_source(file) }));

@@ -1,7 +1,11 @@
 package org.flos.phirapro;
 
+import android.content.ClipData;
 import android.content.Context;
+import android.content.Intent;
+import android.database.Cursor;
 import android.net.Uri;
+import android.provider.OpenableColumns;
 import android.util.Log;
 
 import java.io.File;
@@ -20,6 +24,29 @@ final class UriFiles {
 
     private UriFiles() {}
 
+    static Uri fromIntent(Intent intent) {
+        if (intent == null) return null;
+        Uri uri = intent.getData();
+        if (isFileUri(uri)) return uri;
+        if (Intent.ACTION_SEND.equals(intent.getAction())) {
+            // The sender may supply the stream in either the extra or ClipData.
+            Object stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (stream instanceof Uri && isFileUri((Uri) stream)) return (Uri) stream;
+        }
+        ClipData clip = intent.getClipData();
+        if (clip != null) {
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                uri = clip.getItemAt(i).getUri();
+                if (isFileUri(uri)) return uri;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isFileUri(Uri uri) {
+        return uri != null && ("file".equals(uri.getScheme()) || "content".equals(uri.getScheme()));
+    }
+
     /**
      * Copy the referenced file into the app cache and return that path.
      *
@@ -29,23 +56,24 @@ final class UriFiles {
      * while the import runs.
      */
     static String materialize(Context context, Uri uri) {
+        File out = null;
         try {
-            File out = new File(context.getCacheDir(), PREFIX + UUID.randomUUID() + suffix(uri));
-            try (InputStream in = open(context, uri);
-                 OutputStream os = new FileOutputStream(out)) {
-                if (in == null) {
-                    return null;
-                }
+            try (InputStream in = open(context, uri)) {
+                if (in == null) return null;
+                out = new File(context.getCacheDir(), PREFIX + UUID.randomUUID() + suffix(context, uri));
                 byte[] buffer = new byte[64 * 1024];
-                int n;
-                while ((n = in.read(buffer)) > 0) {
-                    os.write(buffer, 0, n);
+                try (OutputStream os = new FileOutputStream(out)) {
+                    int n;
+                    while ((n = in.read(buffer)) != -1) {
+                        os.write(buffer, 0, n);
+                    }
                 }
             }
             cleanup(context);
             return out.getAbsolutePath();
         } catch (Exception e) {
-            Log.w(TAG, "materialize failed: " + uri, e);
+            if (out != null) out.delete();
+            Log.w(TAG, "Could not copy import: " + e.getClass().getSimpleName());
             return null;
         }
     }
@@ -62,8 +90,15 @@ final class UriFiles {
     }
 
     /** Keep the source extension so the importer and logs stay recognizable. */
-    private static String suffix(Uri uri) {
+    private static String suffix(Context context, Uri uri) {
         String name = uri.getLastPathSegment();
+        if ("content".equals(uri.getScheme())) {
+            try (Cursor cursor = context.getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (cursor != null && cursor.moveToFirst() && cursor.getString(0) != null) name = cursor.getString(0);
+            } catch (RuntimeException ignored) {
+                // Some providers support opening a stream without exposing a display name.
+            }
+        }
         if (name == null) {
             return "";
         }
@@ -72,7 +107,7 @@ final class UriFiles {
             return "";
         }
         String suffix = name.substring(dot);
-        return suffix.length() <= 16 ? suffix : "";
+        return suffix.matches("\\.[a-zA-Z0-9]{1,15}") ? suffix : "";
     }
 
     private static void cleanup(Context context) {

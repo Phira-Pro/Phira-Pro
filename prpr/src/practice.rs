@@ -253,7 +253,6 @@ pub(crate) fn reset_session(config: &mut Config) {
     let defaults = Config::default();
     config.speed = defaults.speed;
     config.flow_speed = defaults.flow_speed;
-    config.note_scale = defaults.note_scale;
     config.fade_strength = defaults.fade_strength;
     config.chart_debug = defaults.chart_debug;
     config.chart_debug_line = defaults.chart_debug_line;
@@ -348,15 +347,18 @@ mod tests {
 
         let mut first = global.clone();
         reset_session(&mut first);
-        assert_eq!([first.speed, first.flow_speed, first.note_scale, first.fade_strength], [1., 1., 1., 0.]);
+        assert_eq!([first.speed, first.flow_speed, first.note_scale, first.fade_strength], [1., 1., 0.85, 0.]);
         assert!(!first.mods.contains(crate::config::Mods::NIGHTCORE));
         assert!(!first.practice_ramp && !first.practice.preserve_pitch);
         assert_eq!(first.auto_retry, 0.);
         first.flow_speed = 2.;
         first.speed = 0.61;
+        first.note_scale = 1.15;
         let mut second = global.clone();
         reset_session(&mut second);
         assert_eq!([second.speed, second.flow_speed], [1., 1.]);
+        assert_eq!(second.note_scale, 0.85);
+        assert_eq!(global.note_scale, 0.85);
         assert_eq!([global.speed, global.flow_speed], [1.23, 3.]);
         assert!(global.mods.contains(crate::config::Mods::NIGHTCORE));
     }

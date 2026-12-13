@@ -510,9 +510,10 @@ impl LibraryPage {
     }
 
     fn update_order_meta_menu_options(&mut self) {
+        let order = self.order_label(self.current_order);
         let direction = if self.descending() { tl!("order-desc") } else { tl!("order-asc") };
         self.order_meta_menu.set_options(vec![
-            tl!("order-by", "order" => self.order_label(self.current_order)),
+            tl!("order-by", "order" => order),
             tl!("order-direction", "direction" => direction),
             format!("筛选：{}", ["全部", "未游玩", "已游玩", "未全连"][self.played_filter]),
         ]);

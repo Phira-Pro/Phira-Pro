@@ -61,9 +61,7 @@ public abstract class QuadNative {
 
     public static native void setDeepLink(String url);
 
-    public static native void markImport();
-
-    public static native void markImportRespack();
+    public static native void queueImport(String file, boolean resourcePack);
 
     public static native void setInputText(String text);
 

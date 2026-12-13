@@ -1054,9 +1054,12 @@ pub extern "C" fn Java_quad_1native_QuadNative_setMaxRefreshRate(_env: EnvUnowne
 
 #[cfg(target_os = "android")]
 #[no_mangle]
-pub extern "C" fn Java_quad_1native_QuadNative_setChosenFile(_env: EnvUnowned, _class: JClass, file: JString) {
-    use prpr::scene::CHOSEN_FILE;
-    CHOSEN_FILE.lock().unwrap().1 = Some(file.to_string());
+pub extern "C" fn Java_quad_1native_QuadNative_setChosenFile(mut env: EnvUnowned, _class: JClass, file: JString) {
+    env.with_env(|env| -> jni::errors::Result<()> {
+        prpr::scene::CHOSEN_FILE.lock().unwrap().1 = Some(file.try_to_string(env)?);
+        Ok(())
+    })
+    .resolve::<jni::errors::ThrowRuntimeExAndDefault>();
 }
 
 #[cfg(target_os = "android")]
@@ -1067,18 +1070,31 @@ pub extern "C" fn Java_quad_1native_QuadNative_setDeepLink(_env: EnvUnowned, _cl
 
 #[cfg(target_os = "android")]
 #[no_mangle]
-pub extern "C" fn Java_quad_1native_QuadNative_markImport(_env: EnvUnowned, _class: JClass) {
-    use prpr::scene::CHOSEN_FILE;
-
-    CHOSEN_FILE.lock().unwrap().0 = Some("_import".to_owned());
+pub extern "C" fn Java_quad_1native_QuadNative_queueImport(mut env: EnvUnowned, _class: JClass, file: JString, respack: jni::sys::jboolean) {
+    env.with_env(|env| -> jni::errors::Result<()> {
+        let file = file.try_to_string(env)?;
+        let kind = if respack { scene::ExternalImport::ResourcePack } else { scene::ExternalImport::Chart };
+        scene::queue_external_import(kind, file);
+        Ok(())
+    })
+    .resolve::<jni::errors::ThrowRuntimeExAndDefault>();
 }
 
-#[cfg(target_os = "android")]
-#[no_mangle]
-pub extern "C" fn Java_quad_1native_QuadNative_markImportRespack(_env: EnvUnowned, _class: JClass) {
-    use prpr::scene::CHOSEN_FILE;
-
-    CHOSEN_FILE.lock().unwrap().0 = Some("_import_respack".to_owned());
+pub fn queue_opened_file(path: &str) -> bool {
+    let path = match url::Url::parse(path) {
+        Ok(url) if url.scheme() == "file" => {
+            let Ok(path) = url.to_file_path() else { return false };
+            path
+        }
+        _ => std::path::PathBuf::from(path),
+    };
+    // The desktop launcher can change into the assets directory during startup.
+    let Ok(path) = std::path::absolute(path) else { return false };
+    if !path.is_file() {
+        return false;
+    }
+    scene::queue_external_import(scene::ExternalImport::Auto, path.to_string_lossy().into_owned());
+    true
 }
 
 #[cfg(target_os = "android")]

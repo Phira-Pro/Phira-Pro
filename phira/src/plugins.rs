@@ -1,4 +1,4 @@
-//! Versioned, observer-only Rhai plugins. No native loading, filesystem, network,
+//! Versioned Rhai plugins. No native loading, filesystem, network,
 //! account credentials, mutable chart, judgement, score or upload API is exposed.
 use anyhow::{Context, Result};
 use macroquad::prelude::{Color, Rect, Texture2D, Touch, TouchPhase, Vec2};
@@ -32,8 +32,8 @@ pub const DEFAULT_OPERATION_LIMIT: u64 = 20_000_000;
 static OPERATION_LIMIT: AtomicU64 = AtomicU64::new(DEFAULT_OPERATION_LIMIT);
 /// Public interface name; the numeric manifest field is its compatibility version.
 pub const API_NAME: &str = "Phira Pro Plugin API";
-pub const API_VERSION: u32 = 3;
-pub const API_LABEL: &str = "Phira Pro Plugin API v3";
+pub const API_VERSION: u32 = 5;
+pub const API_LABEL: &str = "Phira Pro Plugin API v5";
 pub const PPSR_PLUGIN_ID: &str = "phira-pro.ppsr";
 
 #[derive(Default)]
@@ -226,7 +226,7 @@ fn write_index_at(path: &Path, plugins: &[Installed]) -> Result<()> {
     crate::transfer::write_atomic(&path, &bytes)
 }
 fn verify(m: &Manifest, script: &str) -> Result<()> {
-    anyhow::ensure!((1..=API_VERSION).contains(&m.api), "不支持 {} v{}；当前支持 {}（并兼容 v1/v2）", API_NAME, m.api, API_LABEL);
+    anyhow::ensure!((1..=API_VERSION).contains(&m.api), "不支持 {} v{}；当前支持 {}（并兼容 v1/v2/v3）", API_NAME, m.api, API_LABEL);
     anyhow::ensure!(!m.id.is_empty() && m.id.len() <= 80 && m.id.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)), "插件 ID 无效");
     anyhow::ensure!(!m.name.trim().is_empty() && m.name.len() <= 160 && m.version.len() <= 80 && m.description.len() <= 2048, "插件名称或描述无效");
     anyhow::ensure!(m.settings.is_object() && serde_json::to_vec(&m.settings)?.len() <= 16 << 10, "插件 settings 必须是小于 16KiB 的 JSON 对象");
@@ -246,8 +246,9 @@ fn verify(m: &Manifest, script: &str) -> Result<()> {
             "插件资源文件名无效：{name}"
         );
     }
+    anyhow::ensure!(m.api >= 4 || !m.permissions.iter().any(|p| p == "hold.render"), "hold.render requires API v4");
     for p in &m.permissions {
-        anyhow::ensure!(["chart.read", "result.read", "overlay.draw", "replay.read", "report.render"].contains(&p.as_str()), "不支持的权限：{p}");
+        anyhow::ensure!(["chart.read", "result.read", "overlay.draw", "replay.read", "report.render", "hold.render"].contains(&p.as_str()), "不支持的权限：{p}");
         anyhow::ensure!(m.api >= 3 || !["replay.read", "report.render"].contains(&p.as_str()), "回放分析权限需要 API v3");
     }
     anyhow::ensure!(script.len() as u64 <= MAX_PACKAGE, "插件脚本过大");
@@ -339,8 +340,27 @@ pub fn init() {
     reload();
     prpr::extensions::set_chart_observer(chart_loaded);
 }
+
+fn hold_layout(value: &Value, api: u32) -> Option<prpr::extensions::HoldBodyLayout> {
+    use prpr::extensions::HoldBodyLayout;
+    match value.get("layout")?.as_str()? {
+        "resource_pack" => Some(HoldBodyLayout::ResourcePack),
+        "tile_from_tail" if api >= 4 => Some(HoldBodyLayout::TileFromTail),
+        "percy" if api >= 5 => {
+            let offset = value.get("tail_offset")?.as_f64()?;
+            if offset.is_finite() && (0.0..=4.0).contains(&offset) {
+                Some(HoldBodyLayout::Percy { tail_offset: offset as f32 })
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
 pub fn reload() {
     RUNTIME_EPOCH.fetch_add(1, Ordering::Relaxed);
+    prpr::extensions::set_hold_body_layout(prpr::extensions::HoldBodyLayout::ResourcePack);
     let list = match read_index() {
         Ok(v) => v,
         Err(e) => {
@@ -361,6 +381,26 @@ pub fn reload() {
                 frame_tick: -1,
             }),
             Err(e) => tracing::warn!(?e, id = p.manifest.id, "plugin invalid"),
+        }
+    }
+    // Resolve the policy once when plugins change. No script runs per note or frame.
+    let mut selected = false;
+    for runtime in &mut active {
+        if runtime.plugin.manifest.api < 4 {
+            continue;
+        }
+        let api = runtime.plugin.manifest.api;
+        if let Some(value) = invoke(runtime, "on_hold_render", &json!({"api": api}), "hold.render") {
+            if let Some(layout) = hold_layout(&value, api) {
+                if !selected {
+                    prpr::extensions::set_hold_body_layout(layout);
+                    selected = true;
+                } else {
+                    tracing::warn!(id = runtime.plugin.manifest.id, "hold rendering policy already selected");
+                }
+            } else {
+                runtime.error = Some("on_hold_render must return a supported layout".into());
+            }
         }
     }
     RUNTIME.with(|v| *v.borrow_mut() = active);
@@ -675,6 +715,64 @@ pub fn render(ui: &mut prpr::ui::Ui, time: f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn percy_layout_requires_v5_and_a_valid_offset() {
+        use prpr::extensions::HoldBodyLayout;
+        let layout = json!({"layout": "percy", "tail_offset": 0.5});
+        assert_eq!(hold_layout(&layout, 5), Some(HoldBodyLayout::Percy { tail_offset: 0.5 }));
+        assert_eq!(hold_layout(&layout, 4), None);
+        for offset in [json!(-1), json!(5), json!(null), json!("0.5")] {
+            assert_eq!(hold_layout(&json!({"layout": "percy", "tail_offset": offset}), 5), None);
+        }
+        let manifest: Manifest = serde_json::from_str(include_str!("../../docs/plugins/examples/percy-hold/manifest.json")).unwrap();
+        let script = include_str!("../../docs/plugins/examples/percy-hold/main.rhai");
+        verify(&manifest, script).unwrap();
+        let engine = engine();
+        let ast = engine.compile(script).unwrap();
+        let mut runtime = Runtime {
+            plugin: Installed {
+                settings: manifest.settings.clone(),
+                manifest,
+                script: script.into(),
+                enabled: true,
+            }.into(),
+            engine,
+            ast,
+            report: Value::Null,
+            error: None,
+            frame_tick: -1,
+        };
+        let value = invoke(&mut runtime, "on_hold_render", &json!({"api": 5}), "hold.render").unwrap();
+        assert_eq!(hold_layout(&value, 5), Some(HoldBodyLayout::Percy { tail_offset: 0.5 }));
+    }
+
+    #[test]
+    fn mania_hold_plugin_requires_v4_and_selects_tail_tiling() {
+        let mut manifest: Manifest = serde_json::from_str(include_str!("../../docs/plugins/examples/mania-hold/manifest.json")).unwrap();
+        let script = include_str!("../../docs/plugins/examples/mania-hold/main.rhai");
+        verify(&manifest, script).unwrap();
+        manifest.api = 3;
+        assert!(verify(&manifest, script).is_err());
+        manifest.api = 4;
+        let engine = engine();
+        let ast = engine.compile(script).unwrap();
+        let mut runtime = Runtime {
+            plugin: Installed {
+                settings: manifest.settings.clone(),
+                manifest,
+                script: script.into(),
+                enabled: true,
+            }.into(),
+            engine,
+            ast,
+            report: Value::Null,
+            error: None,
+            frame_tick: -1,
+        };
+        assert!(invoke(&mut runtime, "on_hold_render", &json!({"api": 4}), "chart.read").is_none());
+        assert_eq!(invoke(&mut runtime, "on_hold_render", &json!({"api": 4}), "hold.render").unwrap()["layout"], "tile_from_tail");
+    }
 
     // Build the archive from tracked examples, so a clean checkout can run tests
     // without separately downloaded/generated plugin ZIPs.

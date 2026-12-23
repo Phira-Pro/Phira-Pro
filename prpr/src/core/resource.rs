@@ -146,9 +146,34 @@ pub struct NoteStyle {
     pub drag: SafeTexture,
     pub hold_body: Option<SafeTexture>,
     pub hold_atlas: (u16, u16),
+    tiled_hold_body: std::cell::OnceCell<SafeTexture>,
 }
 
 impl NoteStyle {
+    /// Build a repeatable body texture only when a tiling layout needs it.
+    fn make_hold_body(&self) -> SafeTexture {
+        // Finish pending draws before the texture readback changes GL bindings.
+        unsafe { get_internal_gl() }.flush();
+        let pixels = self.hold.get_texture_data();
+        let width = self.hold.width() as u16;
+        let height = self.hold.height() as u16;
+        let atlas = self.hold_atlas;
+        let body = Texture2D::from_rgba8(
+            width,
+            height - atlas.0 - atlas.1,
+            &pixels.bytes[(atlas.0 as usize * width as usize * 4)..(pixels.bytes.len() - atlas.1 as usize * width as usize * 4)],
+        );
+        body.raw_miniquad_texture_handle()
+            .set_wrap(unsafe { get_internal_gl() }.quad_context, TextureWrap::Repeat);
+        SafeTexture::from(body).with_filter(GL_LINEAR)
+    }
+
+    pub fn tail_tile_texture(&self) -> &SafeTexture {
+        self.hold_body
+            .as_ref()
+            .unwrap_or_else(|| self.tiled_hold_body.get_or_init(|| self.make_hold_body()))
+    }
+
     pub fn verify(&self) -> Result<()> {
         if self.hold_atlas.0.saturating_add(self.hold_atlas.1) as f32 >= self.hold.height() {
             bail!("Invalid atlas");
@@ -222,6 +247,7 @@ impl ResourcePack {
             drag: load_tex!("drag.png"),
             hold_body: None,
             hold_atlas: info.hold_atlas,
+            tiled_hold_body: Default::default(),
         };
         note_style.verify()?;
         let mut note_style_mh = NoteStyle {
@@ -231,6 +257,7 @@ impl ResourcePack {
             drag: load_tex!("drag_mh.png"),
             hold_body: None,
             hold_atlas: info.hold_atlas_mh,
+            tiled_hold_body: Default::default(),
         };
         note_style_mh.verify()?;
 

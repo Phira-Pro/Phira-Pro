@@ -8,9 +8,42 @@ pub(crate) fn tail_height(head: f64, start: f64, end: f64, now: f64, body_speed:
     body_speed.map_or(integrated_tail, |speed| head + (end - now.max(start)).max(0.) * speed)
 }
 
+/// Number of texture periods visible from the tail towards the head.
+pub(crate) fn tail_tile_repeats(length: f32, width: f32, body_aspect: f32) -> Option<f32> {
+    let period = width * body_aspect;
+    if !length.is_finite() || !period.is_finite() || length <= 0. || period <= 0. {
+        return None;
+    }
+    let repeats = length / period;
+    repeats.is_finite().then_some(repeats)
+}
+
+/// Shift only the rendered tail towards the head. The chart's end time and
+/// integrated height remain unchanged.
+pub(crate) fn percy_tail(top: f32, width: f32, offset: f32) -> f32 {
+    top - width * offset
+}
+
 #[cfg(test)]
 mod tests {
-    use super::tail_height;
+    use super::{percy_tail, tail_height, tail_tile_repeats};
+
+    #[test]
+    fn percy_shortens_the_visible_tail_without_changing_the_head() {
+        assert_eq!(percy_tail(10., 2., 0.5), 9.);
+        assert_eq!(percy_tail(10., 2., 0.), 10.);
+        assert!(percy_tail(0.5, 2., 0.5) <= 0.);
+        assert_eq!(percy_tail(-2., 2., 0.5), -3.);
+    }
+
+    #[test]
+    fn tail_tiles_keep_their_size_as_the_body_shortens() {
+        assert_eq!(tail_tile_repeats(2.5, 2., 0.5), Some(2.5));
+        assert_eq!(tail_tile_repeats(2.25, 2., 0.5), Some(2.25));
+        assert_eq!(tail_tile_repeats(10000., 2., 0.5), Some(10000.));
+        assert!(tail_tile_repeats(1., 2., 0.).is_none());
+        assert!(tail_tile_repeats(-1., 2., 0.5).is_none());
+    }
     #[test]
     fn official_length_does_not_follow_line_speed_changes() {
         for integral in [-100., 0., 1000.] {

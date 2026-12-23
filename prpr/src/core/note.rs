@@ -1,4 +1,5 @@
 use super::{chart::ChartSettings, BpmList, CtrlObject, JudgeLine, Matrix, Object, Point, Resource};
+use crate::extensions::HoldBodyLayout;
 pub use crate::{
     judge::{HitSound, JudgeStatus},
     parse::RPE_HEIGHT,
@@ -343,6 +344,11 @@ impl Note {
         } else {
             1.0
         }) * res.note_width;
+        let hold_layout = if is_hold {
+            crate::extensions::hold_body_layout()
+        } else {
+            HoldBodyLayout::ResourcePack
+        };
         let ctrl_obj = &mut config.ctrl_obj;
         self.init_ctrl_obj(ctrl_obj, config.line_height);
         let mut color = Color {
@@ -366,7 +372,11 @@ impl Note {
                 NoteKind::Hold { end_time: _, end_height } => {
                     let end_height = end_height / res.aspect_ratio as f64 * spd;
                     let head = if res.time >= self.time { 0. } else { height - line_height };
-                    self.hold_tail_height(res, spd, head, end_height - line_height)
+                    let tail = self.hold_tail_height(res, spd, head, end_height - line_height);
+                    match hold_layout {
+                        HoldBodyLayout::Percy { tail_offset } => super::hold_body::percy_tail(tail as f32, 2. * scale, tail_offset) as f64,
+                        _ => tail,
+                    }
                 }
                 _ => height - line_height,
             }
@@ -421,38 +431,75 @@ impl Note {
 
                     let h = if self.time <= res.time { line_height } else { height };
                     let bottom = (h - line_height) as f32;
-                    let top = self.hold_tail_height(res, spd, bottom as f64, end_height - line_height) as f32;
+                    let real_top = self.hold_tail_height(res, spd, bottom as f64, end_height - line_height) as f32;
+                    let top = match hold_layout {
+                        HoldBodyLayout::Percy { tail_offset } => super::hold_body::percy_tail(real_top, 2. * scale, tail_offset),
+                        _ => real_top,
+                    };
+                    let body_visible = !matches!(hold_layout, HoldBodyLayout::Percy { .. }) || top > bottom;
+                    // Once the visible tail reaches the head, hide the hold while
+                    // the judgement system continues using the original end time.
+                    if !body_visible && res.time >= self.time {
+                        return;
+                    }
                     let tex = &style.hold;
                     let ratio = style.hold_ratio();
-                    // body
-                    // TODO (end_height - height) is not always total height
-                    draw_tex(
-                        res,
-                        **(if res.res_pack.info.hold_repeat {
-                            style.hold_body.as_ref().unwrap()
-                        } else {
-                            tex
-                        }),
-                        order,
-                        -scale,
-                        bottom,
-                        color,
-                        DrawTextureParams {
-                            source: Some({
-                                if res.res_pack.info.hold_repeat {
-                                    let hold_body = style.hold_body.as_ref().unwrap();
-                                    let width = hold_body.width();
-                                    let height = hold_body.height();
-                                    Rect::new(0., 0., 1., (top - bottom) / scale / 2. * width / height)
-                                } else {
-                                    style.hold_body_rect()
-                                }
+                    // The optional layout anchors the first tile to the tail.
+                    // Keep the resource-pack path unchanged as the default.
+                    let tile_from_tail = hold_layout == HoldBodyLayout::TileFromTail;
+                    let repeats = if tile_from_tail {
+                        let body_aspect = style.hold_body_rect().h * tex.height() / tex.width();
+                        super::hold_body::tail_tile_repeats(top - bottom, 2. * scale, body_aspect)
+                    } else {
+                        None
+                    };
+                    if !body_visible {
+                        // A short hold may have only its head visible before the hit.
+                    } else if let Some(repeats) = repeats {
+                        // UV zero is at the tail. The last repeat is cropped at the head.
+                        draw_tex(
+                            res,
+                            **style.tail_tile_texture(),
+                            order,
+                            -scale,
+                            bottom,
+                            color,
+                            DrawTextureParams {
+                                source: Some(Rect::new(0., 0., 1., repeats)),
+                                dest_size: Some(vec2(scale * 2., top - bottom)),
+                                ..Default::default()
+                            },
+                            false,
+                        );
+                    } else {
+                        draw_tex(
+                            res,
+                            **(if res.res_pack.info.hold_repeat {
+                                style.hold_body.as_ref().unwrap()
+                            } else {
+                                tex
                             }),
-                            dest_size: Some(vec2(scale * 2., top - bottom)),
-                            ..Default::default()
-                        },
-                        false,
-                    );
+                            order,
+                            -scale,
+                            bottom,
+                            color,
+                            DrawTextureParams {
+                                source: Some({
+                                    if res.res_pack.info.hold_repeat {
+                                        let hold_body = style.hold_body.as_ref().unwrap();
+                                        let width = hold_body.width();
+                                        let height = hold_body.height();
+                                        Rect::new(0., 0., 1., (top - bottom) / scale / 2. * width / height)
+                                    } else {
+                                        style.hold_body_rect()
+                                    }
+                                }),
+                                dest_size: Some(vec2(scale * 2., top - bottom)),
+                                ..Default::default()
+                            },
+                            false,
+                        );
+                    }
                     // head
                     if res.time < self.time || res.res_pack.info.hold_keep_head {
                         let r = style.hold_head_rect();
@@ -473,6 +520,9 @@ impl Note {
                         );
                     }
                     // tail
+                    if !body_visible {
+                        return;
+                    }
                     let r = style.hold_tail_rect();
                     let hf = vec2(scale, r.h / r.w * scale * ratio);
                     draw_tex(

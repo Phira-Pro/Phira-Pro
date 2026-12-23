@@ -1,4 +1,6 @@
-# Phira Pro Plugin API v3 · 插件开发说明
+# Phira Pro Plugin API v5 · 插件开发说明
+
+API v4 新增长条渲染布局接口，v5 增加 Percy 尾端视觉偏移，详见 [Hold 渲染插件 API](hold-render.md)。旧版插件继续兼容。
 
 当前宿主新增 **v3 回放分析能力**，继续兼容 v1/v2。既有谱面接口与示例保持原契约。PRCA 的安装、精度、算法覆盖与限制见 [PRCA 说明](./prca.md)。
 
@@ -12,7 +14,7 @@ Build 91 新增 `compact.version=2` 概览、`quality.primary_source` 和逐项�
 
 下述 v2 说明描述既有谱面能力；v2 ZIP 仍声明 `api:2`，无需为兼容修改自身特征或模型。
 
-接口正式名称为 **Phira Pro Plugin API**，当前最高兼容版本为 **v3**。Manifest 和 `on_chart` / `on_chart_selected` 参数中的数值 `api` 是机器读取的兼容版本号，并非接口名称；它与应用版本、插件自身 `version` 以及 Rhai 语言版本分别独立。当前宿主兼容 `"api": 1` 和 `"api": 2` 的既有插件；v2 新增固定 `assets` 和 `on_chart_selected`，v3 新增回放分析。需要对应能力的插件应声明相应最低 API，旧宿主会明确拒绝更高版本。
+接口正式名称为 **Phira Pro Plugin API**，当前最高兼容版本为 **v5**。Manifest 和回调参数中的数值 `api` 是兼容版本号，与应用版本、插件自身 `version` 以及 Rhai 语言版本分别独立。v2 新增固定 `assets` 和 `on_chart_selected`，v3 新增回放分析，v4 新增 [Hold 渲染布局](hold-render.md)，v5 新增 Percy 视觉偏移。插件应声明所需的最低 API，旧宿主会拒绝更高版本。
 
 源码：`phira/src/plugins.rs`、`phira/src/page/plugins.rs`、`prpr/src/extensions.rs`。
 此版本运行 Rhai 1.26.1 脚本，Windows、Android 和 iOS 使用同一套接口。插件入口为「设置 → 通用 → 插件管理」，支持导入、启停、编辑 JSON 设置、查看结果和删除。首次安装默认关闭；启用后打开谱面才产生谱面分析结果。

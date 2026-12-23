@@ -1,0 +1,12 @@
+{
+  "api": 5,
+  "id": "phira-pro.percy-hold",
+  "name": "Percy 投皮",
+  "version": "1.0.1",
+  "author": "Phira Pro",
+  "description": "提前显示长条尾端的视觉位置，实际松手判定时间保持不变。",
+  "permissions": ["hold.render"],
+  "settings": {
+    "tail_offset": 0.5
+  }
+}

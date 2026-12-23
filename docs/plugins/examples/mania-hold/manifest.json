@@ -1,0 +1,10 @@
+{
+  "api": 4,
+  "id": "phira-pro.mania-hold",
+  "name": "osu!mania 长条铺贴",
+  "version": "1.0.0",
+  "author": "Phira Pro",
+  "description": "从长条尾端向头端按原始比例重复铺贴主体。",
+  "permissions": ["hold.render"],
+  "settings": {}
+}

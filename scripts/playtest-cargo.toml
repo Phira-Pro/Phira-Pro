@@ -1,0 +1,10 @@
+# Use with: cargo build --config scripts/playtest-cargo.toml -p phira-main
+# Keep the dev profile's incremental compilation and optimize game code.
+[profile.dev.package.prpr]
+opt-level = 1
+
+[profile.dev.package.phira]
+opt-level = 1
+
+[profile.dev.package.phira-main]
+opt-level = 1

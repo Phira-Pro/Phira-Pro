@@ -12,3 +12,28 @@ pub fn chart_loaded(chart: &Chart, info: &ChartInfo, config: &Config, raw: &[u8]
         }
     });
 }
+
+/// Geometry policy selected by the host's optional rendering plugin.
+/// The default keeps the resource pack's existing behaviour.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum HoldBodyLayout {
+    #[default]
+    ResourcePack,
+    TileFromTail,
+    /// Move the visible tail towards the head by a fraction of the note width.
+    Percy {
+        tail_offset: f32,
+    },
+}
+
+thread_local! {
+    static HOLD_BODY_LAYOUT: std::cell::Cell<HoldBodyLayout> = const { std::cell::Cell::new(HoldBodyLayout::ResourcePack) };
+}
+
+pub fn set_hold_body_layout(layout: HoldBodyLayout) {
+    HOLD_BODY_LAYOUT.with(|value| value.set(layout));
+}
+
+pub fn hold_body_layout() -> HoldBodyLayout {
+    HOLD_BODY_LAYOUT.with(|value| value.get())
+}

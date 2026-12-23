@@ -162,6 +162,77 @@ fn legacy_hold_pixels_match_original_for_resource_pack_layouts() {
                 }
             }
             assert_eq!(changed, 128, "both Hold modes must be exercised in every skin/state combination");
+
+            // Percy moves the visible tail while the chart's hold is still active.
+            use crate::extensions::{set_hold_body_layout, HoldBodyLayout};
+            res.model_stack = vec![Matrix::identity()];
+            res.note_width = 0.1;
+            res.res_pack.info.hold_repeat = false;
+            res.res_pack.info.hold_compact = true;
+            res.res_pack.info.hold_keep_head = false;
+            install_skin(&mut res.res_pack.note_style, 16, false);
+            note.multiple_hint = false;
+            note.above = true;
+            note.hold_body_speed = Some(0.4);
+            res.config.legacy_hold_rendering = false;
+            res.time = 3.5;
+            for repeat in [false, true] {
+                res.res_pack.info.hold_repeat = repeat;
+                install_skin(&mut res.res_pack.note_style, 16, repeat);
+                set_hold_body_layout(HoldBodyLayout::ResourcePack);
+                let original = render(&mut res, &note, false).await;
+                set_hold_body_layout(HoldBodyLayout::Percy { tail_offset: 0. });
+                assert_eq!(original, render(&mut res, &note, false).await, "zero offset preserves resource rendering; repeat={repeat}");
+            }
+            res.res_pack.info.hold_repeat = false;
+            install_skin(&mut res.res_pack.note_style, 16, false);
+            res.time = 3.9;
+            set_hold_body_layout(HoldBodyLayout::ResourcePack);
+            let original = render(&mut res, &note, false).await;
+            set_hold_body_layout(HoldBodyLayout::Percy { tail_offset: 0.5 });
+            let shortened = render(&mut res, &note, false).await;
+            let has_color = |pixels: &[u8]| pixels.chunks_exact(4).any(|p| p[..3].iter().any(|&v| v > 100));
+            assert!(has_color(&original), "the real hold is still visible");
+            assert!(!has_color(&shortened), "Percy has already reached the head");
+            res.time = 3.5;
+            assert!(has_color(&render(&mut res, &note, false).await), "a longer remaining hold stays visible");
+            set_hold_body_layout(HoldBodyLayout::ResourcePack);
+
+            // Opt-in CPU submission benchmark. Run on the same GL context and
+            // skin for both layouts; framebuffer readback is outside the timer.
+            if std::env::var_os("PHIRA_HOLD_BENCH").is_some() {
+                res.note_width = 0.02;
+                let settings = ChartSettings::default();
+                let mut controls = CtrlObject::default();
+                let mut config = RenderConfig {
+                    settings: &settings,
+                    ctrl_obj: &mut controls,
+                    line_height: 0.,
+                    appear_before: f64::INFINITY,
+                    draw_below: false,
+                    incline_sin: 0.,
+                };
+                let mut bpm = BpmList::new(vec![(0., 120.)]);
+                for layout in [HoldBodyLayout::ResourcePack, HoldBodyLayout::Percy { tail_offset: 0.5 }] {
+                    set_hold_body_layout(layout);
+                    let mut times = Vec::new();
+                    for frame in 0..15 {
+                        let start = std::time::Instant::now();
+                        for _ in 0..1000 {
+                            note.render(&mut res, &mut config, &mut bpm);
+                        }
+                        res.note_buffer.borrow_mut().draw_all();
+                        unsafe { get_internal_gl() }.flush();
+                        let elapsed = start.elapsed().as_secs_f64() * 1000.;
+                        if frame >= 3 {
+                            times.push(elapsed);
+                        }
+                    }
+                    times.sort_by(f64::total_cmp);
+                    eprintln!("hold benchmark {layout:?}: median {:.2} ms / 1000 holds", times[times.len() / 2]);
+                }
+                set_hold_body_layout(HoldBodyLayout::ResourcePack);
+            }
         },
     );
 }

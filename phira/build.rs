@@ -92,13 +92,6 @@ fn version_string(v: &str, g: &str) -> String {
 }
 
 fn main() {
-    println!("cargo:rerun-if-env-changed=PHIRA_PRO_LICENSE_TEST_CA");
-    let certificate = std::env::var_os("PHIRA_PRO_LICENSE_TEST_CA").map_or_else(Vec::new, |path| {
-        println!("cargo:rerun-if-changed={}", std::path::Path::new(&path).display());
-        std::fs::read(path).expect("read Phira Pro test CA certificate")
-    });
-    std::fs::write(std::path::Path::new(&std::env::var_os("OUT_DIR").unwrap()).join("license-test-ca.pem"), certificate)
-        .expect("write Phira Pro test CA certificate");
     let root = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap())
         .parent()
         .unwrap()

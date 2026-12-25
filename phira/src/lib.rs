@@ -46,7 +46,6 @@ pub(crate) fn apply_log_storage_limit(mib: u16) {
     }
 }
 mod icons;
-mod license;
 mod images;
 mod login;
 mod menu_music;
@@ -614,13 +613,9 @@ async fn the_main() -> Result<()> {
 
     // Bold headings also need the builtin CJK fallback when the imported font
     // contains Latin only. The custom font is already in the main painter.
-    startup::stage("device authorization");
-    let gate = license::Gate::new()?;
-    let gate_icons = std::sync::Arc::new(icons::Icons::new().await?);
-    let authorization_scene = || Box::new(license::Screen::new(gate.clone(), std::sync::Arc::clone(&gate_icons)));
-    let mut main = Main::new(authorization_scene(), TimeManager::default(), None).await?;
-    let mut in_application = false;
-    let mut plugins_initialized = false;
+    startup::stage("plugins");
+    plugins::init();
+    let mut main = Main::new(Box::new(MainScene::new(reference.clone()).await?), TimeManager::default(), None).await?;
     startup::stage("running");
 
     let tm = TimeManager::default();
@@ -664,7 +659,6 @@ async fn the_main() -> Result<()> {
                 }
             }
             Some(false) => {
-                gate.refresh();
                 if main.paused() {
                     info!("app resumed (foregrounded)");
                     main.resume()?;
@@ -696,7 +690,6 @@ async fn the_main() -> Result<()> {
                 }
             }
             if resumed {
-                gate.refresh();
                 info!("app resumed (foregrounded)");
                 main.resume()?;
                 fps_times.clear();
@@ -709,24 +702,6 @@ async fn the_main() -> Result<()> {
             }
             next_frame().await;
             continue;
-        }
-
-        if !crash_scene {
-            gate.tick();
-            let manage = gate.open_management();
-            if in_application && (manage || !gate.authorized()) {
-                main.replace_scene(authorization_scene());
-                in_application = false;
-            }
-            if !in_application && gate.take_enter() {
-                if !plugins_initialized {
-                    startup::stage("plugins");
-                    plugins::init();
-                    plugins_initialized = true;
-                }
-                main.replace_scene(Box::new(MainScene::new(reference.clone()).await?));
-                in_application = true;
-            }
         }
 
         // Poll for a crash record only once we are about to render: while
@@ -784,7 +759,7 @@ async fn the_main() -> Result<()> {
                 profile_update = render.duration_since(work).as_secs_f64() * 1000.;
             }
             main.render(&mut painter)?;
-            if in_application && !main.suppresses_overlays() {
+            if !main.suppresses_overlays() {
                 let mut ui = prpr::ui::Ui::new(&mut painter, None);
                 macroquad::prelude::set_camera(&ui.camera());
                 plugins::render(&mut ui, tm.real_time());
@@ -892,15 +867,15 @@ fn build_global_window_conf() -> Conf {
     #[cfg(target_os = "linux")]
     {
         // The X11/GLX swap path is smoothest while the compositor drives the
-        // cadence, so only "unlimited" starts with VSync off. Explicit caps are
-        // paced in the main loop; later setting changes go through the GLX swap
-        // interval extension.
+        // cadence, so "follow display" keeps VSync on. Explicit caps and
+        // "unlimited" pace in the main loop and start with VSync off; later
+        // setting changes go through the GLX swap interval extension.
         let limit = dir::root()
             .ok()
             .and_then(|r| std::fs::read_to_string(std::path::Path::new(&r).join("data.json")).ok())
             .and_then(|s| serde_json::from_str::<Data>(&s).ok())
             .map_or(0, |d| d.config.desktop_fps_limit);
-        conf.platform.swap_interval = Some(if limit == prpr::config::UNLIMITED_FPS { 0 } else { 1 });
+        conf.platform.swap_interval = Some(if limit == 0 { 1 } else { 0 });
     }
 
     conf

@@ -2,10 +2,11 @@
 //!
 //! The swap chain is compositor-synchronized: with VSync on, `glXSwapBuffers`
 //! blocks until the compositor is ready for the next frame, which is the
-//! smoothest mode available and needs no help from us. Explicit caps therefore
-//! only sleep before update/render; "unlimited" switches VSync off at runtime
-//! through the GLX swap-control extension so the loop can present as fast as the
-//! GPU allows.
+//! smoothest mode available and needs no help from us. "Follow display" keeps
+//! VSync and does not pace. Explicit caps and "unlimited" switch VSync off at
+//! runtime through the GLX swap-control extension so the software pacer can
+//! actually reach the requested rate even when it exceeds the display refresh
+//! rate (or when the compositor would otherwise quantize it).
 
 use std::{
     ffi::{c_char, c_int, c_uint, c_void, CStr},
@@ -35,9 +36,10 @@ impl Pacer {
     }
 
     pub fn wait(&mut self, limit: u16) {
-        // Only "unlimited" gives up VSync. "Follow display" and explicit caps
-        // keep the compositor-synchronized swap so the phase stays stable.
-        let interval = i32::from(limit != UNLIMITED_FPS);
+        // Only "follow display" keeps VSync; explicit caps are paced by
+        // `next_deadline` below and would otherwise be clamped to the refresh
+        // rate by the compositor.
+        let interval = swap_interval(limit);
         if self.requested_interval != Some(interval) {
             let first_request = self.requested_interval.replace(interval).is_none();
             match self.swap.as_ref().is_some_and(|swap| swap.set_interval(interval)) {
@@ -91,6 +93,10 @@ impl Default for Pacer {
 /// `None` means the present path is already rate-limited, so the pacer must not
 /// sleep: "follow display" relies on VSync and "unlimited" deliberately runs
 /// free. Explicit caps obey the same 30..=1000 range as the Windows pacer.
+fn swap_interval(limit: u16) -> i32 {
+    i32::from(limit == 0)
+}
+
 fn frame_rate(limit: u16) -> Option<u32> {
     match limit {
         0 | UNLIMITED_FPS => None,
@@ -240,6 +246,14 @@ mod tests {
         let extensions = b"GLX_EXT_swap_control_tear GLX_MESA_swap_control";
         assert!(!has_extension(extensions, b"GLX_EXT_swap_control"));
         assert!(has_extension(extensions, b"GLX_MESA_swap_control"));
+    }
+
+    #[test]
+    fn only_follow_display_keeps_vsync() {
+        assert_eq!(swap_interval(0), 1);
+        assert_eq!(swap_interval(60), 0);
+        assert_eq!(swap_interval(120), 0);
+        assert_eq!(swap_interval(UNLIMITED_FPS), 0);
     }
 
     #[test]

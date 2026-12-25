@@ -670,7 +670,6 @@ struct GeneralList {
     icon_lang: SafeTexture,
 
     lang_btn: ChooseButton,
-    authorization_btn: DRectButton,
 
     #[cfg(all(any(target_os = "windows", target_os = "linux"), not(target_env = "ohos")))]
     fullscreen_btn: DRectButton,
@@ -749,8 +748,6 @@ impl GeneralList {
                         .and_then(|ident| crate::selectable_langs().position(|id| LANG_IDENTS[id] == ident))
                         .unwrap_or_default(),
                 ),
-
-            authorization_btn: DRectButton::new(),
 
             #[cfg(all(any(target_os = "windows", target_os = "linux"), not(target_env = "ohos")))]
             fullscreen_btn: DRectButton::new(),
@@ -1025,11 +1022,6 @@ impl GeneralList {
             let _ = open_url(&crate::client::status_url());
             return Ok(Some(true));
         }
-        if self.authorization_btn.touch(touch, t) {
-            save_data()?;
-            crate::license::request_management();
-            return Ok(Some(false));
-        }
         if self.api_url_btn.touch(touch, t) {
             request_input("api_url", InputBox::new().default_text(&config.api_url));
             return Ok(Some(true));
@@ -1206,10 +1198,6 @@ impl GeneralList {
             let r = Rect::new(rt + 0.01, (item_row_h() - w) / 2., w, w);
             ui.fill_rect(r, (*self.icon_lang, r));
             self.lang_btn.render(ui, rr, t);
-        }
-        item! {
-            render_title(ui, crate::license::management_label(), None);
-            self.authorization_btn.render_text(ui, rr, t, tl!("item-blacklist-open"), 0.5, false);
         }
 
         #[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]

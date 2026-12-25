@@ -59,7 +59,6 @@ pub struct ProfileScene {
     btn_web_login: DRectButton,
     web_login_task: Option<Task<Result<String>>>,
     btn_logout: DRectButton,
-    btn_authorization: DRectButton,
     btn_delete: DRectButton,
     /// 查看他人时显示的「拉黑 / 解除拉黑」按钮。
     btn_block: DRectButton,
@@ -116,7 +115,6 @@ impl ProfileScene {
             btn_web_login: DRectButton::new(),
             web_login_task: None,
             btn_logout: DRectButton::new(),
-            btn_authorization: DRectButton::new(),
             btn_delete: DRectButton::new(),
             btn_block: DRectButton::new(),
             #[cfg(feature = "hykb")]
@@ -431,10 +429,6 @@ impl Scene for ProfileScene {
             self.web_login_task = Some(Task::new(Client::create_web_ticket()));
             return Ok(true);
         }
-        if self.btn_authorization.touch(touch, t) {
-            crate::license::request_management();
-            return Ok(true);
-        }
         if self.btn_logout.touch(touch, t) {
             crate::force_logout();
             show_message(tl!("logged-out")).ok();
@@ -598,8 +592,6 @@ impl Scene for ProfileScene {
                     r.y += r.h + 0.02;
                     if get_data().me.as_ref().is_some_and(|it| it.id == self.id) {
                         self.btn_web_login.render_text(ui, r, t, tl!("web-login"), 0.6, true);
-                        r.y += r.h + 0.02;
-                        self.btn_authorization.render_text(ui, r, t, crate::license::management_label(), 0.6, true);
                         r.y += r.h + 0.02;
                         self.btn_logout.render_text(ui, r, t, tl!("logout"), 0.6, true);
                         r.y += r.h + 0.02;

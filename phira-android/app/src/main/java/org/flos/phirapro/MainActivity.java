@@ -85,6 +85,17 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private volatile RpenEditor rpenEditor;
+    /**
+     * 编辑器可见期间收起游戏的 Surface：两者同时出帧时，部分驱动会让 WebView 的
+     * 硬件层在画出首帧后变成全黑。返回 Pro 或进入试玩时恢复，Surface 由
+     * QuadSurface 的 Holder 回调重建。
+     */
+    void setGameSurfaceVisible(boolean visible) {
+        runOnUiThread(() -> {
+            if (view != null) view.setVisibility(visible ? View.VISIBLE : View.GONE);
+            Log.i(TAG, "game surface " + (visible ? "visible" : "hidden"));
+        });
+    }
     public boolean takeRpenEditorBootExit(){RpenEditor editor=rpenEditor;return editor!=null&&editor.takeBootExit();}
     public void showRpenEditor(String url, boolean softwareRendering) { runOnUiThread(() -> { if (rpenEditor == null) rpenEditor = new RpenEditor(this, url, softwareRendering); else rpenEditor.visible(true); }); }
     public void setRpenEditorVisible(boolean visible) { runOnUiThread(() -> { if (rpenEditor != null) rpenEditor.visible(visible); }); }

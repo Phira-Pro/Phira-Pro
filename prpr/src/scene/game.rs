@@ -644,6 +644,8 @@ pub struct GameScene {
     rewind_pending: Option<RewindPending>,
     /// 本局已经用掉的回溯次数。
     rewind_used: u32,
+    /// 延迟回溯：待回溯的失误时刻（谱面时间），到点后再真正回滚。
+    rewind_armed: Option<f64>,
     /// 最近一次回溯的真实时刻，用于绘制无敌倒计时。
     rewind_notice: Option<f64>,
     /// 回溯落地的无敌时长，等真正开始播放时才启用（不占用淡入/等待时间）。
@@ -759,6 +761,7 @@ macro_rules! reset {
         $self.rewind_snapshots.clear();
         $self.rewind_pending = None;
         $self.rewind_notice = None;
+        $self.rewind_armed = None;
         $self.shield_pending = None;
         $self.rewind_mark = 0;
         // Notify the recorder immediately, including retries triggered while
@@ -1107,6 +1110,7 @@ impl GameScene {
             rewind_snapshots: VecDeque::new(),
             rewind_pending: None,
             rewind_used: 0,
+            rewind_armed: None,
             rewind_notice: None,
             shield_pending: None,
             rewind_mark: 0,
@@ -1763,6 +1767,15 @@ impl GameScene {
         if !enabled || self.mode != GameMode::Normal || tm.paused() || self.pause_rewind.is_some() {
             return Ok(false);
         }
+        // 延迟回溯：失误后先照常打，到点再回滚；落点仍按失误那一刻算。
+        if let Some(at) = self.rewind_armed {
+            if self.res.time - at >= self.res.config.rewind_delay_time() {
+                self.rewind_armed = None;
+                self.begin_rewind(tm, Some(at))?;
+                return Ok(true);
+            }
+            return Ok(false);
+        }
         if matches!(self.state, State::Playing | State::BeforeMusic) {
             self.capture_rewind_snapshot();
         }
@@ -1792,7 +1805,12 @@ impl GameScene {
         if !triggered || (trigger != 0 && !self.rewind_mistake_due()) {
             return Ok(false);
         }
-        self.begin_rewind(tm)?;
+        if self.res.config.rewind_delay_time() > 0. {
+            // 先记下失误时刻，延迟结束再由上面的分支回溯。
+            self.rewind_armed = Some(self.res.time);
+            return Ok(false);
+        }
+        self.begin_rewind(tm, None)?;
         Ok(true)
     }
 
@@ -1830,13 +1848,13 @@ impl GameScene {
     }
 
     /// 执行一次回溯：判定与血条恢复到 `rewind_seconds` 之前，并给一段无敌时间。
-    fn begin_rewind(&mut self, tm: &mut TimeManager) -> Result<()> {
+    fn begin_rewind(&mut self, tm: &mut TimeManager, at: Option<f64>) -> Result<()> {
         let window = self.res.config.rewind_window();
         // 无敌时长按真实秒数计：谱面时间在 speed 倍速下走得更快。
         let shield = self.res.config.rewind_shield() * self.res.config.speed.max(0.1) as f64;
         // 快照与 `res.time` 同一口径，音频 / 时钟用音乐时间，两者相差一个 offset。
         let offset = self.offset() as f64;
-        let target = (self.res.time - window).max(0.);
+        let target = (at.unwrap_or(self.res.time) - window).max(0.);
         // 优先挑落点安全的快照，最多再往回多找 1 秒。
         let mut picked: Option<RewindSnapshot> = None;
         for snapshot in self.rewind_snapshots.iter().rev() {

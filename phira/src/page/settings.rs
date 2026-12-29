@@ -1649,6 +1649,7 @@ struct ChartList {
     rewind_btn: DRectButton,
     rewind_trigger_btn: DRectButton,
     rewind_seconds_slider: Slider,
+    rewind_delay_slider: Slider,
     rewind_invincible_slider: Slider,
     rewind_limit_slider: Slider,
     combo_text_btn: DRectButton,
@@ -1694,6 +1695,7 @@ impl ChartList {
             rewind_btn: DRectButton::new(),
             rewind_trigger_btn: DRectButton::new(),
             rewind_seconds_slider: Slider::new(Config::MIN_REWIND_SECONDS..Config::MAX_REWIND_SECONDS, 0.5),
+            rewind_delay_slider: Slider::new(0.0..Config::MAX_REWIND_DELAY, 0.5),
             rewind_invincible_slider: Slider::new(0.0..Config::MAX_REWIND_INVINCIBLE, 0.5),
             rewind_limit_slider: Slider::new(0.0..Config::MAX_REWIND_LIMIT as f32, 1.),
             combo_text_btn: DRectButton::new(),
@@ -1872,6 +1874,9 @@ impl ChartList {
                 return Ok(Some(true));
             }
             if let wt @ Some(_) = self.rewind_seconds_slider.touch(touch, t, &mut config.rewind_seconds) {
+                return Ok(wt);
+            }
+            if let wt @ Some(_) = self.rewind_delay_slider.touch(touch, t, &mut config.rewind_delay) {
                 return Ok(wt);
             }
             if let wt @ Some(_) = self.rewind_invincible_slider.touch(touch, t, &mut config.rewind_invincible) {
@@ -2091,6 +2096,11 @@ impl ChartList {
                 render_title(ui, tl!("item-rewind-seconds"), None);
                 self.rewind_seconds_slider
                     .render(ui, rr, t, config.rewind_seconds, format!("{:.1}s", config.rewind_window()));
+            }
+            item! {
+                render_title(ui, tl!("item-rewind-delay"), Some(tl!("item-rewind-delay-sub")));
+                self.rewind_delay_slider
+                    .render(ui, rr, t, config.rewind_delay, format!("{:.1}s", config.rewind_delay_time()));
             }
             item! {
                 render_title(ui, tl!("item-rewind-invincible"), None);

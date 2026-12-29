@@ -300,6 +300,8 @@ pub struct Config {
     pub rewind_invincible: f32,
     /// 每局回溯次数上限；0 表示不限次数。
     pub rewind_limit: u32,
+    /// 失误后延迟多少秒再回溯；0 = 立刻回溯。
+    pub rewind_delay: f32,
     /// 变速练习：练习模式每完成一圈就提速一档。
     pub practice_ramp: bool,
     #[serde(default)]
@@ -517,6 +519,7 @@ impl Default for Config {
             rewind_seconds: 5.,
             rewind_invincible: 3.,
             rewind_limit: 10,
+            rewind_delay: 0.,
             practice_ramp: false,
             practice: Default::default(),
             practice_overrides: Default::default(),
@@ -617,6 +620,7 @@ impl Config {
     pub const MAX_REWIND_SECONDS: f32 = 15.;
     pub const MAX_REWIND_INVINCIBLE: f32 = 10.;
     pub const MAX_REWIND_LIMIT: u32 = 20;
+    pub const MAX_REWIND_DELAY: f32 = 5.;
 
     /// 回溯秒数（夹到可用范围；手改配置也不会把时钟退到负数以外的地方）。
     pub fn rewind_window(&self) -> f64 {
@@ -631,6 +635,15 @@ impl Config {
     pub fn rewind_shield(&self) -> f64 {
         if self.rewind_invincible.is_finite() {
             self.rewind_invincible.clamp(0., Self::MAX_REWIND_INVINCIBLE) as f64
+        } else {
+            0.
+        }
+    }
+
+    /// 失误后延迟多少秒再回溯（0 = 立刻）。
+    pub fn rewind_delay_time(&self) -> f64 {
+        if self.rewind_delay.is_finite() {
+            self.rewind_delay.clamp(0., Self::MAX_REWIND_DELAY) as f64
         } else {
             0.
         }

@@ -194,7 +194,7 @@ impl JudgeStatus {
 }
 
 #[repr(u8)]
-#[derive(Debug, Copy, Clone, Serialize)]
+#[derive(Debug, Copy, Clone, PartialEq, Serialize)]
 pub enum Judgement {
     Perfect,
     Good,
@@ -422,6 +422,8 @@ pub(crate) struct JudgeInner {
     /// 判定时间误差分布（-HIST_MAX_MS .. +HIST_MAX_MS，共 HIST_BUCKETS 个桶）。
     hist: [u32; HIST_BUCKETS],
     health: health::Health,
+    /// 失误回溯后的无敌截止时间（与 `res.time` 同一口径）：在此之前 Bad/Miss 只计数、不扣血。
+    rewind_shield_until: f64,
 }
 
 #[cfg(not(closed))]
@@ -443,6 +445,7 @@ impl JudgeInner {
             offset_sum: 0.,
             hist: [0; HIST_BUCKETS],
             health: health::Health::default(),
+            rewind_shield_until: 0.,
         }
     }
 
@@ -491,7 +494,15 @@ impl JudgeInner {
         (!self.offsets.is_empty()).then(|| self.offset_sum / self.offsets.len() as f64)
     }
 
+    /// 测试用：不带时刻的提交（永不处于回溯无敌时间内）。
+    #[cfg(test)]
     pub fn commit(&mut self, what: Judgement, diff: f64) {
+        self.commit_at(what, diff, f64::INFINITY);
+    }
+
+    /// `t` 为判定时刻（与 `res.time` 同一口径）。失误回溯的无敌时间内
+    /// Bad/Miss 仍然计入判定与准确率，但既不扣血也不断连。
+    pub fn commit_at(&mut self, what: Judgement, diff: f64, t: f64) {
         let what = if !self.grading.perfect_plus && matches!(what, Judgement::PerfectPlus) {
             Judgement::Perfect
         } else {
@@ -503,6 +514,12 @@ impl JudgeInner {
             what
         };
         use Judgement::*;
+        // 回溯无敌：任何非完美判定都按 Perfect 记账，不断连、不扣血、不影响准确率。
+        let what = if t < self.rewind_shield_until && !matches!(what, Perfect | PerfectPlus) {
+            Perfect
+        } else {
+            what
+        };
         if matches!(what, Judgement::Good) {
             self.diffs.push(diff);
         }
@@ -544,6 +561,7 @@ impl JudgeInner {
         self.offset_sum = 0.;
         self.hist = [0; HIST_BUCKETS];
         self.health.reset();
+        self.rewind_shield_until = 0.;
     }
 
     /// Perfect+ 与 Perfect 同权，因此结果与接入 Perfect+ 之前逐位相同。
@@ -1233,6 +1251,22 @@ mod tests {
         assert_eq!(j.recent_hits().len(), MAX_RECENT_HITS);
     }
 
+    /// 失误回溯的无敌时间：窗口内任何非完美判定都按 Perfect 记账（不断连、不扣血）。
+    #[test]
+    fn rewind_shield_turns_mistakes_into_perfect() {
+        let mut j = JudgeInner::new(8);
+        j.rewind_shield_until = 3.;
+        j.commit_at(Judgement::Miss, 0., 2.);
+        assert!((j.hp() - 1.).abs() < 1e-6);
+        assert_eq!(j.counts()[Judgement::Perfect as usize], 1);
+        assert_eq!(j.counts()[Judgement::Miss as usize], 0);
+        assert_eq!(j.combo(), 1);
+        j.commit_at(Judgement::Miss, 0., 3.);
+        assert!(j.hp() < 1.);
+        assert_eq!(j.counts()[Judgement::Miss as usize], 1);
+        assert_eq!(j.combo(), 0);
+    }
+
 }
 
 #[rustfmt::skip]
@@ -1246,6 +1280,15 @@ type Judgements = Vec<(f64, u32, u32, Result<Judgement, bool>, f64, Option<Judge
 #[cfg(not(closed))]
 #[derive(Clone)]
 pub struct ReplayJudgeState(JudgeInner);
+
+/// 失误回溯用的判定快照。只保存判定器的累积状态；谱面音符游标由
+/// [`Judge::advance_to`] 在落点处重新定位，因此不需要额外记录。
+#[derive(Clone)]
+pub struct RewindSnapshot {
+    /// 快照时刻，与 `GameScene::res.time` 同一口径。
+    pub time: f64,
+    inner: JudgeInner,
+}
 
 #[repr(C)]
 pub struct Judge {
@@ -1336,6 +1379,30 @@ impl Judge {
     #[cfg(not(closed))]
     pub fn restore_replay_snapshot(&mut self, state: &ReplayJudgeState) {
         self.inner = state.0.clone();
+    }
+    /// 失误回溯：记录当前判定状态，供 [`Self::restore_rewind`] 回滚。
+    pub fn rewind_snapshot(&self, time: f64) -> RewindSnapshot {
+        RewindSnapshot {
+            time,
+            inner: self.inner.clone(),
+        }
+    }
+    /// 把判定状态回滚到某个快照。连击、判定计数、血量与统计一并恢复；
+    /// 回放录像与 `judgements` 日志不回滚（调用方会用整局重置配合）。
+    pub fn restore_rewind(&mut self, snapshot: &RewindSnapshot) {
+        self.inner = snapshot.inner.clone();
+    }
+    /// 设置回溯无敌的截止时刻（与 `res.time` 同一口径）。
+    pub fn set_rewind_shield(&mut self, until: f64) {
+        self.inner.rewind_shield_until = until;
+    }
+    /// 当前时刻是否仍在回溯无敌时间内。
+    pub fn rewind_shielded(&self, t: f64) -> bool {
+        t < self.inner.rewind_shield_until
+    }
+    /// 回溯无敌的截止时刻（没有无敌时为 0）。
+    pub fn rewind_shield_until(&self) -> f64 {
+        self.inner.rewind_shield_until
     }
     pub fn record_replay_offset(&mut self, t: f64, grade: Judgement, diff: f64) {
         self.inner.push_recent(diff, grade, t);
@@ -1466,8 +1533,15 @@ impl Judge {
         } else {
             what
         };
+        // 回溯无敌：任何非完美判定都按 Perfect 记（不断连、不扣血），
+        // 且不额外播放击打音效（音效由输入路径负责，这里不触发）。
+        let what = if self.rewind_shielded(t) && !matches!(what, Judgement::Perfect | Judgement::PerfectPlus) {
+            Judgement::Perfect
+        } else {
+            what
+        };
         self.judgements.borrow_mut().push((t, line_id, note_id, Ok(what), diff, None));
-        self.inner.commit(what, diff);
+        self.inner.commit_at(what, diff, t);
     }
 
     #[inline]

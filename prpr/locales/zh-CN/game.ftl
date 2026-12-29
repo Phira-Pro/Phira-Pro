@@ -9,6 +9,8 @@ analysis-computing = 分析中...
 auto-offset-btn = 分析
 speed = 速度
 game-over = 游戏失败
+rewind-shield = 无敌 { $sec }s
+rewind-title = 回溯 { $sec } 秒
 
 ex-time-out-of-range = 时间不在范围内
 ex-invalid-format = 格式有误

@@ -11,6 +11,9 @@ speed = 速度
 game-over = 游戏失败
 rewind-shield = 无敌 { $sec }s
 rewind-title = 回溯 { $sec } 秒
+rewind-since = 距上次失误 { $sec }s
+rewind-count = 回溯 { $left }/{ $limit }
+rewind-unlimited = 回溯 不限
 
 ex-time-out-of-range = 时间不在范围内
 ex-invalid-format = 格式有误

@@ -1653,34 +1653,50 @@ impl GameScene {
                 ui.text(t.to_string()).anchor(0.5, 0.5).size(1.).color(c).draw();
             }
         }
-        // 回溯提示：淡入阶段说明后退了多少秒，恢复后再显示无敌倒计时。
-        if self.rewind_notice.is_some() {
-            match self.state {
-                State::Starting => {
-                    ui.text(tl!("rewind-title", "sec" => format!("{:.1}", self.res.config.rewind_window())))
-                        .pos(0., 0.)
-                        .anchor(0.5, 0.5)
-                        .size(0.7)
-                        .color(Color { a: 0.85, ..WHITE })
+        // 回溯提示：淡入阶段说明后退了多少秒。
+        if self.rewind_notice.is_some() && matches!(self.state, State::Starting) {
+            ui.text(tl!("rewind-title", "sec" => format!("{:.1}", self.res.config.rewind_window())))
+                .pos(0., 0.)
+                .anchor(0.5, 0.5)
+                .size(0.7)
+                .color(Color { a: 0.85, ..WHITE })
+                .draw();
+        }
+        // 回溯 HUD：无敌倒计时结束后接一段「距上次失误」计时，下方常驻剩余次数。
+        if self.res.config.rewind_enabled && self.mode == GameMode::Normal {
+            let h = 1. / self.res.aspect_ratio;
+            let limit = self.res.config.rewind_limit;
+            if self.rewind_notice.is_some() && matches!(self.state, State::Playing) {
+                let until = self.judge.rewind_shield_until();
+                let remain = until - self.res.time;
+                // 放在连击数下方，字号放大。
+                if remain > 0. {
+                    ui.text(tl!("rewind-shield", "sec" => format!("{remain:.1}")))
+                        .pos(0., -h + 0.66)
+                        .anchor(0.5, 0.)
+                        .size(0.5)
+                        .color(Color { a: 0.75, ..WHITE })
+                        .draw();
+                } else {
+                    ui.text(tl!("rewind-since", "sec" => format!("{:.1}", self.res.time - until)))
+                        .pos(0., -h + 0.66)
+                        .anchor(0.5, 0.)
+                        .size(0.5)
+                        .color(Color { a: 0.75, ..WHITE })
                         .draw();
                 }
-                State::Playing => {
-                    let remain = self.judge.rewind_shield_until() - self.res.time;
-                    if remain > 0. {
-                        let h = 1. / self.res.aspect_ratio;
-                        // 放在连击数下方，字号放大。
-                        ui.text(tl!("rewind-shield", "sec" => format!("{remain:.1}")))
-                            .pos(0., -h + 0.66)
-                            .anchor(0.5, 0.)
-                            .size(0.55)
-                            .color(Color { a: 0.75, ..WHITE })
-                            .draw();
-                    } else {
-                        self.rewind_notice = None;
-                    }
-                }
-                _ => {}
             }
+            let count = if limit > 0 {
+                tl!("rewind-count", "left" => limit.saturating_sub(self.rewind_used).to_string(), "limit" => limit.to_string()).to_string()
+            } else {
+                tl!("rewind-unlimited").to_string()
+            };
+            ui.text(count)
+                .pos(0., -h + 1.24)
+                .anchor(0.5, 0.)
+                .size(0.34)
+                .color(Color { a: 0.55, ..WHITE })
+                .draw();
         }
         let touch_size = self.res.config.touch_point_size;
         let touch_alpha = self.res.config.touch_point_alpha;

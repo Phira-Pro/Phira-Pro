@@ -1768,8 +1768,15 @@ impl GameScene {
             return Ok(false);
         }
         // 延迟回溯：失误后先照常打，到点再回滚；落点仍按失误那一刻算。
+        // 延迟按真实秒数计（`speed` 倍速下谱面时间走得更快），与设置里的说明一致。
         if let Some(at) = self.rewind_armed {
-            if self.res.time - at >= self.res.config.rewind_delay_time() {
+            if self.failure.is_some() {
+                // 已经进入失败结算（血条归零档），这次回溯作废，不把玩家「救活」。
+                self.rewind_armed = None;
+                return Ok(false);
+            }
+            let delay = self.res.config.rewind_delay_time() * self.res.config.speed.max(0.1) as f64;
+            if self.res.time - at >= delay {
                 self.rewind_armed = None;
                 self.begin_rewind(tm, Some(at))?;
                 return Ok(true);

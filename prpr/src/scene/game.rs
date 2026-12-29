@@ -1830,11 +1830,24 @@ impl GameScene {
         let Some(new) = judgements.get(self.rewind_mark..) else {
             return false;
         };
-        new.iter().any(|&(_, _, _, judgement, _, head)| {
-            judgement
+        // 无敌期里被改判成 Perfect 的 Hold：玩家其实没有按住，尾判必然失败。
+        // 这种失败不再算失误，否则会「回溯 → 同一个 Hold 又漏 → 再回溯」无限循环。
+        let shielded_until = self.judge.rewind_shield_until();
+        new.iter().any(|&(_, line, id, judgement, _, head)| {
+            let due = judgement
                 .ok()
                 .or(head)
-                .is_some_and(|grade| !matches!(grade, Judgement::Perfect | Judgement::PerfectPlus))
+                .is_some_and(|grade| !matches!(grade, Judgement::Perfect | Judgement::PerfectPlus));
+            if !due {
+                return false;
+            }
+            let shielded_hold = self
+                .chart
+                .lines
+                .get(line as usize)
+                .and_then(|line| line.notes.get(id as usize))
+                .is_some_and(|note| matches!(note.kind, NoteKind::Hold { .. }) && note.time < shielded_until);
+            !shielded_hold
         })
     }
 
@@ -1847,7 +1860,10 @@ impl GameScene {
                     return true;
                 }
                 match &note.kind {
-                    NoteKind::Hold { end_time, .. } => !(note.time <= t + 1e-6 && *end_time >= t - 1e-6),
+                    NoteKind::Hold { end_time, .. } => {
+                        // 不能落在 Hold 体内；也不能紧贴 Hold 头（手指已经按在屏幕上时接不住）。
+                        !(note.time <= t + 1e-6 && *end_time >= t - 1e-6) && (note.time >= t + 0.18 || note.time <= t - 0.05)
+                    }
                     _ => note.time <= t - 0.05 || note.time >= t + 0.18,
                 }
             })

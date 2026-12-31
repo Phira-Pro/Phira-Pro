@@ -82,11 +82,17 @@ async fn main() {
         } else {
             Default::default()
         },
+        ..Default::default()
     };
     if let Some(path) = std::env::var_os("OPTIONS") {
         opts = serde_json::from_reader(std::fs::File::open(path).expect("无法读取导出配置")).expect("导出配置格式无效");
     }
-    let mut renderer = match finish(ChartVideoRenderer::new(chart, opts, out.clone())).await {
+    let loaded = if png_dir.is_some() {
+        finish(ChartVideoRenderer::preview(chart, opts)).await
+    } else {
+        finish(ChartVideoRenderer::new(chart, opts, out.clone())).await
+    };
+    let mut renderer = match loaded {
         Ok(renderer) => renderer,
         Err(err) => {
             eprintln!("加载谱面失败：{err:?}");

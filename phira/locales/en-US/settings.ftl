@@ -405,6 +405,8 @@ preset-dpi = Automatic screen DPI
 preset-dpi-sub = Android reads physical DPI; other platforms use a fallback, which you can override
 
 judgement-settings = Judgement settings
+upload-allowed = Current settings allow score uploads
+upload-blocked = Settings that prevent score uploads
 judgement-settings-sub = Edit grades, windows and matching rules; save reusable presets
 judgement-open = Open
 preset-early = Early (−)
@@ -509,3 +511,5 @@ item-aa-msaa4 = MSAA 4×
 
 item-pass-rate = Show segment pass rates
 item-pass-rate-sub = Show the current segment's saved FC and AP rates during gameplay.
+item-experimental-profile = Use experimental profile
+item-experimental-profile-sub = Enable the new profile layout.

@@ -2052,6 +2052,13 @@ impl SongScene {
 
 impl Scene for SongScene {
     fn on_result(&mut self, tm: &mut TimeManager, res: Box<dyn Any>) -> Result<()> {
+        if let Some(&overrides) = res.downcast_ref::<prpr::practice::Overrides>() {
+            if get_data().config.practice_overrides != overrides {
+                get_data_mut().config.practice_overrides = overrides;
+                save_data()?;
+            }
+            return Ok(());
+        }
         let res = match res.downcast::<SimpleRecord>() {
             Err(res) => res,
             Ok(rec) => {

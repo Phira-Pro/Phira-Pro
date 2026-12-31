@@ -1628,6 +1628,19 @@ impl Page for LibraryPage {
             crate::hud::Cap(true, false, false),
             Rect::new(-0.94, ui.content_rect().bottom() - 0.085, 0.20, 0.085),
         );
+        let course_start = Rect::new(course_rect.x, course_rect.y - 0.105, course_rect.w, course_rect.h);
+        let course_progress = self.course_selection.as_ref().map(|selection| format!("已选 {} / 3", selection.len()));
+        let progress_pos = vec2(course_rect.center().x, course_rect.y - 0.145);
+        let sidebar_reservation = (!self.render_picker).then(|| {
+            let mut controls = course_rect;
+            if let Some(progress) = &course_progress {
+                let label = ui.text(progress.as_str()).pos(progress_pos.x, progress_pos.y).anchor(0.5, 1.).size(0.32).measure();
+                let x = controls.x.min(label.x);
+                let y = course_start.y.min(label.y);
+                controls = Rect::new(x, y, controls.right().max(label.right()) - x, controls.bottom() - y);
+            }
+            controls.feather(0.015)
+        });
         // HUD 自定义：谱面列表整体大框。只支持整体移动 / 缩放，
         // 里面的小格由容器尺寸自动排布（不单独拖动某一格）。
         const SLOT_LIST: crate::hud::SlotDef = crate::hud::SlotDef::centered("list", [0., 0., 1.67, 1.2], crate::hud::Cap(true, true, true));
@@ -1640,7 +1653,7 @@ impl Page for LibraryPage {
             crate::hud::register("library", SLOT_LIST, r);
         }
         s.render_fader(ui, |ui| {
-            self.tabs.render(ui, rt, r, |ui, list| {
+            self.tabs.render_with_sidebar_reservation(ui, rt, r, sidebar_reservation, |ui, list| {
                 list.view.render(ui, r.feather(-0.01), t);
                 Ok(())
             })
@@ -1648,18 +1661,11 @@ impl Page for LibraryPage {
         if !self.render_picker {
             s.render_fader(ui, |ui| {
                 self.course_btn
-                    .render_text(ui, course_rect, t, if self.course_selection.is_some() { "退出" } else { "课题模式" }, 0.36, false);
-                if self.course_selection.is_some() {
-                    self.course_start.render_text(
-                        ui,
-                        Rect::new(course_rect.x, course_rect.y - 0.105, course_rect.w, course_rect.h),
-                        t,
-                        "开始游玩",
-                        0.36,
-                        false,
-                    );
-                    ui.text(format!("已选 {} / 3", self.course_selection.as_ref().unwrap().len()))
-                        .pos(course_rect.center().x, course_rect.y - 0.145)
+                    .render_text(ui, course_rect, t, if course_progress.is_some() { "退出" } else { "课题模式" }, 0.36, false);
+                if let Some(progress) = course_progress {
+                    self.course_start.render_text(ui, course_start, t, "开始游玩", 0.36, false);
+                    ui.text(progress)
+                        .pos(progress_pos.x, progress_pos.y)
                         .anchor(0.5, 1.)
                         .size(0.32)
                         .draw();

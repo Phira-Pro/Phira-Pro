@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { TouchController } from '../../assets/rpen-editor/pro/touch.mjs';
 
 function setup(id='notes', tool=1) {
-  globalThis.document={addEventListener(){},querySelector(){return null;}};globalThis.window={addEventListener(){}};
+  globalThis.document={addEventListener(){},querySelector(){return null;}};
+  globalThis.window={addEventListener(type,listener){this[type]=listener;}};
   globalThis.phiraEditor={pointerMode:'edit'};
   globalThis.PointerEvent=class {constructor(type,options){Object.assign(this,{type,...options});}};
   let controller;
@@ -30,13 +31,42 @@ test('single-finger placement commits once on release and never after cancellati
   const state=setup();state.send('pointerdown',1,10,20);assert.equal(state.placements,0);state.send('pointerup',1,10,20);assert.equal(state.placements,1);
   state.send('pointerdown',2,10,20);state.send('pointercancel',2,10,20);assert.equal(state.placements,1);
 });
-test('navigation mode allows a single tap to place but never seeks with one finger',()=>{
+test('navigation mode distinguishes taps from single finger seeking',()=>{
   const state=setup();state.controller.setMode('pan');
   state.send('pointerdown',1,10,20);state.send('pointerup',1,10,20);
   assert.equal(state.placements,1);assert.equal(state.position,4);
   state.send('pointerdown',2,10,20);state.send('pointermove',2,10,120);state.send('pointerup',2,10,120);
-  assert.equal(state.placements,1);assert.equal(state.position,4);
+  assert.equal(state.placements,1);assert.equal(state.position,3.8);
+  state.send('pointerdown',3,10,20);state.send('pointermove',3,10,25);assert.equal(state.position,3.8);
+  state.send('pointermove',3,10,-80);assert.equal(state.position,4);
+  state.send('pointermove',3,10,20);state.send('pointerup',3,10,20);
+  assert.equal(state.placements,1);assert.equal(state.position,3.8);
   state.controller.setMode('box');assert.equal(globalThis.phiraEditor.pointerMode,'box');assert.equal(state.controller.points.size,0);
+});
+
+test('physical inputs interrupt pending touches without disabling later gestures',()=>{
+  const state=setup('events',0);state.controller.setMode('pan');
+  state.send('pointerdown',1,10,20);window.keydown({});
+  assert.equal(state.controller.points.size,0);
+  state.send('pointerdown',2,10,20);
+  assert.equal(state.send('pointerdown',3,10,20,'mouse').consumed,undefined);
+  assert.equal(state.controller.points.size,0);
+  const target=state.send('pointerdown',4,10,20).target;
+  window.wheel({target});assert.equal(state.controller.points.size,0);
+  state.send('pointerdown',5,10,20);state.send('pointermove',5,10,120);state.send('pointerup',5,10,120);
+  assert.equal(state.position,3.8);
+});
+
+test('hardware wheel reaches the editor once with modifiers and leaves menus alone',()=>{
+  const state=setup();const events=[];const canvas=new HTMLCanvasElement();
+  globalThis.WheelEvent=class {constructor(type,options){Object.assign(this,{type,...options});}};
+  window.visualViewport={width:400,height:200,offsetLeft:0,offsetTop:0};
+  document.elementFromPoint=(x,y)=>x===100&&y===100?canvas:null;
+  canvas.dispatchEvent=e=>{events.push(e);return false;};
+  assert.equal(state.controller.nativeWheel(.25,.5,-100,true,false,true,false),true);
+  assert.equal(state.controller.nativeWheel(.5,.5,100),false);
+  assert.equal(events.length,1);assert.equal(events[0].deltaY,-100);
+  assert.equal(events[0].ctrlKey,true);assert.equal(events[0].altKey,true);
 });
 
 test('two-finger navigation seeks without notes, including staggered release',()=>{

@@ -281,7 +281,7 @@ async fn practice_speed_and_markers_regression(info: ChartInfo, painter: &mut Te
         let mut config = Config::default();
         config.speed = global_speed;
         config.mods = mods;
-        config.practice_ramp = true; // saved ramp must not hide the initial 1x
+        config.practice_ramp = true; // saved ramp must not hide the configured rate
         config.volume_music = 0.;
         config.volume_sfx = 0.;
         config.sample_count = 1;
@@ -301,7 +301,7 @@ async fn practice_speed_and_markers_regression(info: ChartInfo, painter: &mut Te
         .await
         .unwrap();
         assert_eq!(config.speed, global_speed, "the launch copy must not change global settings");
-        assert_eq!(game.res.config.speed, 1.);
+        assert_eq!(game.res.config.speed, global_speed);
         assert!(!game.res.config.mods.contains(Mods::NIGHTCORE));
         assert!(!game.res.config.practice_ramp);
         let mut tm = TimeManager::manual(Box::new(|| 10.));
@@ -351,6 +351,7 @@ async fn practice_speed_and_markers_regression(info: ChartInfo, painter: &mut Te
                 frame(&mut game, &mut tm, phase, p);
             }
             assert!((game.res.config.speed - 1.24).abs() < 1e-6, "speed drag at {w}x{h}: {}", game.res.config.speed);
+            assert_eq!(game.res.config.practice_overrides.speed, Some(game.res.config.speed));
             assert_eq!(tm.speed, game.res.config.speed as f64);
             assert!(tm.paused(), "adjusting speed must not start playback");
             // All three time markers must drag across more than one frame.

@@ -45,10 +45,14 @@ fn render(list: &mut JudgementList, painter: &mut TextPainter, w: i32, h: i32, s
     let r = ui.content_rect();
     let r = prpr::ext::RectExt::feather(&r, -0.015);
     ui.fill_rect(r, Color::new(0.075, 0.11, 0.15, 0.94));
-    let height = ui.scope(|ui| {
-        ui.dx(r.x);
-        ui.dy(r.y - scroll);
-        list.render(ui, r, 2.).1
+    let footer = upload::render(&mut ui, r, &get_data().config, list.draft.as_ref().map(|d| &d.settings));
+    assert!(footer > 0. && footer < r.h * 0.4);
+    let height = ui.scissor(Rect::new(r.x, r.y, r.w, r.h - footer), |ui| {
+        ui.scope(|ui| {
+            ui.dx(r.x);
+            ui.dy(r.y - scroll);
+            list.render(ui, r, 2.).1
+        })
     });
     list.render_top(&mut ui, 2.5);
     unsafe { get_internal_gl() }.flush();
@@ -634,7 +638,11 @@ fn production_panel_save_cancel_reload_and_aspects() {
                 chart.render(ui, Rect::new(0., 0., 1.8, 10.), 2.);
             });
             let p = center(&chart.judgement_btn);
-            let above = center(&chart.offset_indicator_btn);
+            let above = if get_data().config.show_early_late {
+                center(&chart.early_late_position_btn)
+            } else {
+                center(&chart.pass_rate_btn)
+            };
             assert!((p.y - above.y - item_row_h()).abs() < 0.015, "entry spacing must match one regular settings row");
             let mut touch = Touch {
                 id: 101,

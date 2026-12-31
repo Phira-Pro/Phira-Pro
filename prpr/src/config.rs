@@ -233,6 +233,7 @@ pub struct Config {
     pub chart_debug_note: bool,
     /// Restore integral-based official Hold length for resource pack compatibility.
     pub legacy_hold_rendering: bool,
+    pub experimental_profile: bool,
     /// Android editor only: bypass the WebView GPU compositor if it shows black.
     pub rpen_software_rendering: bool,
     pub disable_effect: bool,
@@ -293,6 +294,8 @@ pub struct Config {
     pub practice_ramp: bool,
     #[serde(default)]
     pub practice: crate::practice::Options,
+    #[serde(default)]
+    pub practice_overrides: crate::practice::Overrides,
     #[serde(skip)]
     pub practice_active: bool,
     #[serde(skip)]
@@ -464,6 +467,7 @@ impl Default for Config {
             chart_debug_line: false,
             chart_debug_note: false,
             legacy_hold_rendering: false,
+            experimental_profile: false,
             rpen_software_rendering: false,
             disable_effect: false,
             double_click_to_pause: true,
@@ -500,6 +504,7 @@ impl Default for Config {
             retry_lead: 0.,
             practice_ramp: false,
             practice: Default::default(),
+            practice_overrides: Default::default(),
             practice_active: false,
             practice_local_path: None,
             pass_rate_path: None,

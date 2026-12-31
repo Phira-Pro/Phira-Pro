@@ -79,13 +79,46 @@ fn packed_samplers(source: &str, inputs: &HashMap<String, String>, spec: &Value)
     source
 }
 
+// Macroquad binds Texture and _ScreenTexture before the material's own samplers.
+const MATERIAL_TEXTURES: usize = miniquad::MAX_SHADERSTAGE_IMAGES - 2;
+
+fn skin_source(source: &str, inputs: &HashMap<String, String>, spec: &Value) -> String {
+    let source = packed_samplers(source, inputs, spec);
+    // A skin without a warning fade map uses full opacity. draw_rectangle
+    // supplies a white texel on Texture, so this needs no extra image slot.
+    if source.contains("warningOpacityTexture")
+        && !inputs.contains_key("warningOpacityTexture")
+        && !regex::Regex::new(r"\bwarningOpacityTexture\s*;\s*//\s*@texture\b")
+            .unwrap()
+            .is_match(&source)
+    {
+        return regex::Regex::new(r"\bwarningOpacityTexture\b")
+            .unwrap()
+            .replace_all(&source, "Texture")
+            .into_owned();
+    }
+    source
+}
+
+#[test]
+fn only_unbound_warning_opacity_uses_the_white_draw_texture() {
+    let source = "uniform sampler2D warningOpacityTexture;\nvoid main(){gl_FragColor=texture2D(warningOpacityTexture,uv);}";
+    let spec = Value::Null;
+    let mut inputs = HashMap::new();
+    assert_eq!(skin_source(source, &inputs, &spec), source.replace("warningOpacityTexture", "Texture"));
+    let image = "uniform sampler2D warningOpacityTexture; // @texture fade.png";
+    assert_eq!(skin_source(image, &inputs, &spec), image);
+    inputs.insert("warningOpacityTexture".to_string(), "fade".to_string());
+    assert_eq!(skin_source(source, &inputs, &spec), source);
+}
+
 struct Shader {
     material: Material,
     uniforms: HashMap<String, UniformType>,
     textures: Vec<String>,
 }
 impl Shader {
-    fn new(source: &str, mask: (bool, bool, bool, bool)) -> Result<Self> {
+    fn new(source: &str, mask: (bool, bool, bool, bool)) -> Result<Option<Self>> {
         let source = regex::Regex::new(r"(?m)^\s*#version[^\n]*\n")
             .unwrap()
             .replace_all(source, "")
@@ -117,11 +150,15 @@ impl Shader {
         let re = regex::Regex::new(r"uniform\s+(?:(?:highp|mediump|lowp)\s+)?(\w+)\s+(\w+)\s*;").unwrap();
         let mut uniforms = HashMap::new();
         let mut textures = Vec::new();
+        let mut sampler_count = 0;
         for c in re.captures_iter(&source) {
             let name = c[2].to_owned();
             let kind = match &c[1] {
                 "sampler2D" => {
-                    textures.push(name);
+                    sampler_count += 1;
+                    if name != "Texture" && name != "_ScreenTexture" {
+                        textures.push(name);
+                    }
                     continue;
                 }
                 "float" => UniformType::Float1,
@@ -133,7 +170,11 @@ impl Shader {
             };
             uniforms.insert(name, kind);
         }
-        ensure!(textures.len() <= 16, "too many skin texture samplers");
+        let mut units = 0;
+        unsafe { miniquad::gl::glGetIntegerv(0x8872, &mut units) }; // GL_MAX_TEXTURE_IMAGE_UNITS
+        if textures.len() > MATERIAL_TEXTURES || (units > 0 && sampler_count > units) {
+            return Ok(None);
+        }
         let material = load_material(
             VERTEX,
             &source,
@@ -149,11 +190,11 @@ impl Shader {
                 ..Default::default()
             },
         )?;
-        Ok(Self {
+        Ok(Some(Self {
             material,
             uniforms,
             textures,
-        })
+        }))
     }
     fn texture(&self, name: &str, texture: Texture2D) {
         if self.textures.iter().any(|s| s == name) {
@@ -352,8 +393,11 @@ impl Skin {
                     "skin reads target before initialization: {input}"
                 );
             }
-            let source = packed_samplers(&source, &inputs, &spec);
-            let shader = Shader::new(&source, mask).with_context(|| format!("noise skin {root}/{file}"))?;
+            let source = skin_source(&source, &inputs, &spec);
+            let Some(shader) = Shader::new(&source, mask).with_context(|| format!("noise skin {root}/{file}"))? else {
+                tracing::warn!("Noise skin exceeds sampler capacity, using native noise rendering");
+                return Ok(None);
+            };
             let mut images = Vec::new();
             for c in image_re.captures_iter(&source) {
                 let directory = file.rsplit_once('/').map_or("", |p| p.0);
@@ -418,7 +462,7 @@ impl Skin {
             passes,
             spec,
             parameters,
-            copy: Shader::new(COPY, (true, true, true, true))?,
+            copy: Shader::new(COPY, (true, true, true, true))?.context("no texture unit for skin copy")?,
             instance: RefCell::new(None),
             failed: Cell::new(false),
             time_offset: 0.,

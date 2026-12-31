@@ -4,6 +4,9 @@ import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.ValueCallback;
@@ -51,7 +54,33 @@ final class RpenEditor {
         if (!"http".equals(uri.getScheme()) || !"127.0.0.1".equals(uri.getHost())) throw new IllegalArgumentException("Invalid editor address");
         origin="http://127.0.0.1:"+uri.getPort()+"/";
         root=new FrameLayout(activity);root.setBackgroundColor(Color.rgb(23,29,38));
-        web=new WebView(activity);
+        web=new WebView(activity) {
+            @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
+                // Some WebViews turn hardware wheels into page scrolls without
+                // delivering a DOM wheel to the non-scrolling editor canvas.
+                if (event.getActionMasked()!=MotionEvent.ACTION_SCROLL ||
+                        !event.isFromSource(InputDevice.SOURCE_CLASS_POINTER) ||
+                        getWidth()==0 || getHeight()==0 || destroyed) {
+                    return super.dispatchGenericMotionEvent(event);
+                }
+                float dy=-100f*event.getAxisValue(MotionEvent.AXIS_VSCROLL);
+                if (dy==0) return super.dispatchGenericMotionEvent(event);
+                MotionEvent original=MotionEvent.obtain(event);
+                int keys=KeyEvent.normalizeMetaState(event.getMetaState());
+                String wheel="globalThis.rpenMods?.editor?.phiraTouch?.nativeWheel?.("+
+                        event.getX()/getWidth()+","+event.getY()/getHeight()+","+dy+","+
+                        ((keys & KeyEvent.META_CTRL_ON)!=0)+","+((keys & KeyEvent.META_SHIFT_ON)!=0)+","+
+                        ((keys & KeyEvent.META_ALT_ON)!=0)+","+((keys & KeyEvent.META_META_ON)!=0)+")";
+                evaluateJavascript(wheel, handled -> {
+                    try {
+                        if (!destroyed && !"true".equals(handled)) super.dispatchGenericMotionEvent(original);
+                    } finally {
+                        original.recycle();
+                    }
+                });
+                return true;
+            }
+        };
         WebSettings settings=web.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);settings.setAllowContentAccess(true);settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setBuiltInZoomControls(false);settings.setDisplayZoomControls(false);settings.setSupportMultipleWindows(false);

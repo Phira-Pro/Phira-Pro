@@ -213,14 +213,17 @@ impl GameScene {
                     }
                     "practice_debug" => {
                         cfg.chart_debug ^= true;
+                    cfg.practice_overrides.chart_debug = Some(cfg.chart_debug);
                         restart = None;
                     }
                     "practice_debug_line" => {
                         cfg.chart_debug_line ^= true;
+                    cfg.practice_overrides.chart_debug_line = Some(cfg.chart_debug_line);
                         restart = None;
                     }
                     "practice_debug_note" => {
                         cfg.chart_debug_note ^= true;
+                    cfg.practice_overrides.chart_debug_note = Some(cfg.chart_debug_note);
                         restart = None;
                     }
                     "practice_behavior" => {
@@ -395,12 +398,14 @@ impl GameScene {
         match id {
             "practice_speed" => {
                 self.practice_target_speed = practice::clamp_speed(value);
+                cfg.practice_overrides.speed = Some(self.practice_target_speed);
                 // A manual change selects the actual playback rate immediately.
                 cfg.practice_ramp = false;
                 cfg.practice.adaptive.enabled = false;
             }
             "practice_flow_speed" => {
                 cfg.flow_speed = value.clamp(0.5, 4.);
+                cfg.practice_overrides.flow_speed = Some(cfg.flow_speed);
                 restart = None;
             }
             "practice_note_scale" => {
@@ -408,10 +413,12 @@ impl GameScene {
                 self.res.emitter = crate::core::ParticleEmitter::new(&self.res.res_pack, scale, self.res.res_pack.info.hide_particles)?;
                 self.res.note_width = scale * crate::core::NOTE_WIDTH_RATIO_BASE as f32;
                 cfg.note_scale = scale;
+                cfg.practice_overrides.note_scale = Some(cfg.note_scale);
                 restart = None;
             }
             "practice_fade_strength" => {
                 cfg.fade_strength = value.clamp(0., 1.);
+                cfg.practice_overrides.fade_strength = Some(cfg.fade_strength);
                 restart = None;
             }
             "practice_target_accuracy" => cfg.practice.adaptive.accuracy = value.clamp(0., 1.),

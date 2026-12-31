@@ -1,5 +1,8 @@
 prpr_l10n::tl_file!("profile");
 
+mod b30;
+mod experimental;
+
 #[cfg(feature = "hykb")]
 use super::confirm_dialog;
 use super::{SongScene, TEX_BACKGROUND, TEX_ICON_BACK};
@@ -45,6 +48,7 @@ pub struct ProfileScene {
     id: i32,
     user: Option<Arc<User>>,
     user_badges: Vec<String>,
+    experimental: Option<experimental::ExperimentalProfile>,
 
     pf_scroll: Scroll,
 
@@ -102,6 +106,7 @@ impl ProfileScene {
             id,
             user: None,
             user_badges: Vec::new(),
+            experimental: get_data().config.experimental_profile.then(|| experimental::ExperimentalProfile::new(id)),
 
             pf_scroll: Scroll::new(),
 
@@ -194,6 +199,9 @@ impl Scene for ProfileScene {
 
         self.pf_scroll.update(t);
         self.scroll.update(t);
+        if let Some(profile) = &mut self.experimental {
+            profile.update(self.id);
+        }
 
         if let Some(task) = &mut self.load_task {
             if let Some(res) = task.take() {
@@ -320,7 +328,8 @@ impl Scene for ProfileScene {
         if let Some(task) = &mut self.record_task {
             if let Some(res) = task.take() {
                 match res {
-                    Err(err) => show_error(err.context(tl!("load-record-failed"))),
+                    Err(err) if self.experimental.is_none() => show_error(err.context(tl!("load-record-failed"))),
+                    Err(_) => (),
                     Ok(val) => {
                         self.record_items = Some(val);
                         self.fader.sub(t);
@@ -405,18 +414,84 @@ impl Scene for ProfileScene {
             self.sf.next(t, NextScene::Pop);
             return Ok(true);
         }
+        if self.touch_profile_identity(touch)? {
+            return Ok(true);
+        }
+        if self.experimental.is_some() {
+            return self.touch_experimental(touch, t);
+        }
+        if self.touch_profile_actions(touch, t)? {
+            return Ok(true);
+        }
+        self.touch_recent(touch, t)
+    }
+
+    fn render(&mut self, tm: &mut TimeManager, ui: &mut Ui) -> Result<()> {
+        set_camera(&ui.camera());
+        let t = tm.now() as f32;
+        let r = ui.screen_rect();
+        ui.fill_rect(r, (*self.background, r));
+        let r = ui.back_rect();
+        ui.fill_rect(r, (*self.icon_back, r));
+        self.btn_back.set(ui, r);
+        if self.experimental.is_some() {
+            self.render_experimental(ui, t);
+        } else {
+            self.render_legacy(ui, t);
+        }
+        if let Some(opening) = &mut self.chart_opening {
+            opening.render(ui, t);
+        }
+        self.sf.render(ui, t);
+        if self.avatar_task.is_some() {
+            ui.full_loading(tl!("uploading-avatar"), t);
+        }
+        #[cfg(feature = "hykb")]
+        if self.hykb_task.is_some() {
+            ui.full_loading_simple(t);
+        }
+        #[cfg(feature = "hykb")]
+        if self.transfer_task.is_some() {
+            ui.full_loading(tl!("transfer-requesting"), t);
+        }
+        Ok(())
+    }
+
+    fn next_scene(&mut self, tm: &mut TimeManager) -> NextScene {
+        self.sf.next_scene(tm.now() as f32).unwrap_or_default()
+    }
+}
+
+impl ProfileScene {
+    fn is_own_profile(&self) -> bool {
+        get_data().me.as_ref().is_some_and(|it| it.id == self.id)
+    }
+
+    fn touch_profile_identity(&mut self, touch: &Touch) -> Result<bool> {
         if self.btn_name.touch(touch) {
             if let Some(user) = &self.user {
-                unsafe { get_internal_gl() }.quad_context.clipboard_set(&user.name);
+                if self.experimental.is_some() {
+                    prpr::scene::copy_to_clipboard(&user.name)?;
+                } else {
+                    unsafe { get_internal_gl() }.quad_context.clipboard_set(&user.name);
+                }
                 show_message(tl!("name-copied")).ok();
             }
             return Ok(true);
         }
+        if self.is_own_profile() && self.avatar_btn.touch(touch) {
+            request_file("avatar");
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn touch_profile_actions(&mut self, touch: &Touch, t: f32) -> Result<bool> {
         if self.btn_open_web.touch(touch, t) {
             open_url(&format!("{}/user/{}", crate::client::web_url(), self.id))?;
             return Ok(true);
         }
-        if !get_data().me.as_ref().is_some_and(|it| it.id == self.id) && self.btn_block.touch(touch, t) {
+        if !self.is_own_profile() && self.btn_block.touch(touch, t) {
             let name = self.user.as_ref().map(|it| it.name.as_str()).unwrap_or("");
             if crate::blacklist::contains(self.id) {
                 let _ = crate::blacklist::remove(self.id);
@@ -477,11 +552,10 @@ impl Scene for ProfileScene {
             request_input("transfer-email", InputBox::new().title(tl!("hykb-transfer")).prompt(tl!("transfer-prompt")));
             return Ok(true);
         }
-        if get_data().me.as_ref().is_some_and(|it| it.id == self.id) && self.avatar_btn.touch(touch) {
-            request_file("avatar");
-            return Ok(true);
-        }
+        Ok(false)
+    }
 
+    fn touch_recent(&mut self, touch: &Touch, t: f32) -> Result<bool> {
         let scrolled = self.scroll.touch(touch, t);
         if scrolled || !self.scroll.contains(touch) {
             let cancelled = Touch {
@@ -508,16 +582,47 @@ impl Scene for ProfileScene {
         Ok(false)
     }
 
-    fn render(&mut self, tm: &mut TimeManager, ui: &mut Ui) -> Result<()> {
-        set_camera(&ui.camera());
-        let t = tm.now() as f32;
+    fn render_account_actions(&mut self, ui: &mut Ui, mut r: Rect, t: f32) -> Rect {
+        let step = r.h + 0.02;
+        self.btn_open_web.render_text(ui, r, t, ttl!("open-in-web"), 0.6, true);
+        r.y += step;
+        if self.is_own_profile() {
+            self.btn_web_login.render_text(ui, r, t, tl!("web-login"), 0.6, true);
+            r.y += step;
+            self.btn_authorization
+                .render_text(ui, r, t, crate::license::management_label(), 0.6, true);
+            r.y += step;
+            self.btn_logout.render_text(ui, r, t, tl!("logout"), 0.6, true);
+            r.y += step;
+            self.btn_delete.render_text_color(ui, r, t, tl!("delete"), 0.6, true, RED);
+            #[cfg(feature = "hykb")]
+            {
+                let me = get_data().me.as_ref();
+                let bound = me.and_then(|it| it.hykb_uid).is_some();
+                let has_email = me.is_some_and(|it| it.email.is_some());
+                if has_email {
+                    r.y += step;
+                    let label = if bound { tl!("hykb-unbind") } else { tl!("hykb-bind") };
+                    self.btn_hykb.render_text(ui, r, t, label, 0.6, true);
+                }
+                if bound && !has_email {
+                    r.y += step;
+                    self.btn_transfer.render_text(ui, r, t, tl!("hykb-transfer"), 0.6, true);
+                }
+            }
+        } else {
+            let label = if crate::blacklist::contains(self.id) {
+                tl!("unblock")
+            } else {
+                tl!("block")
+            };
+            self.btn_block.render_text(ui, r, t, label, 0.6, true);
+            r.y += step;
+        }
+        r
+    }
 
-        let r = ui.screen_rect();
-        ui.fill_rect(r, (*self.background, r));
-        let r = ui.back_rect();
-        ui.fill_rect(r, (*self.icon_back, r));
-        self.btn_back.set(ui, r);
-
+    fn render_legacy(&mut self, ui: &mut Ui, t: f32) {
         let r = Rect::new(-0.85, -ui.top + 0.1, 0.6, 2.);
         let radius = 0.02;
         rounded_rect_shadow(
@@ -531,12 +636,13 @@ impl Scene for ProfileScene {
         );
         ui.fill_path(&r.rounded(radius), ui.background());
 
-        if let Some(user) = &self.user {
+        if let Some(user) = self.user.clone() {
+            let mut pf_scroll = std::mem::take(&mut self.pf_scroll);
             ui.scope(|ui| {
                 ui.dx(r.x);
                 ui.dy(r.y);
-                self.pf_scroll.size((r.w, ui.top - r.y));
-                self.pf_scroll.render(ui, |ui| {
+                pf_scroll.size((r.w, ui.top - r.y));
+                pf_scroll.render(ui, |ui| {
                     ui.dx(-r.x);
                     ui.dy(-r.y);
                     let ow = r.w;
@@ -592,47 +698,11 @@ impl Scene for ProfileScene {
                         .size(0.4)
                         .color(semi_white(0.6))
                         .draw();
-                    let hw = 0.2;
-                    let mut r = Rect::new(r.center().x - hw, r.bottom() + 0.02, hw * 2., 0.1);
-                    self.btn_open_web.render_text(ui, r, t, ttl!("open-in-web"), 0.6, true);
-                    r.y += r.h + 0.02;
-                    if get_data().me.as_ref().is_some_and(|it| it.id == self.id) {
-                        self.btn_web_login.render_text(ui, r, t, tl!("web-login"), 0.6, true);
-                        r.y += r.h + 0.02;
-                        self.btn_authorization.render_text(ui, r, t, crate::license::management_label(), 0.6, true);
-                        r.y += r.h + 0.02;
-                        self.btn_logout.render_text(ui, r, t, tl!("logout"), 0.6, true);
-                        r.y += r.h + 0.02;
-                        self.btn_delete.render_text_color(ui, r, t, tl!("delete"), 0.6, true, RED);
-                        #[cfg(feature = "hykb")]
-                        {
-                            let me = get_data().me.as_ref();
-                            let bound = me.and_then(|it| it.hykb_uid).is_some();
-                            let has_email = me.is_some_and(|it| it.email.is_some());
-                            // Bind/unbind only makes sense for accounts that keep
-                            // an email login; a pure-HYKB account must migrate.
-                            if has_email {
-                                r.y += r.h + 0.02;
-                                let label = if bound { tl!("hykb-unbind") } else { tl!("hykb-bind") };
-                                self.btn_hykb.render_text(ui, r, t, label, 0.6, true);
-                            }
-                            // Pure-HYKB players (bound, no email) can migrate
-                            // their binding onto an existing email account.
-                            if bound && !has_email {
-                                r.y += r.h + 0.02;
-                                self.btn_transfer.render_text(ui, r, t, tl!("hykb-transfer"), 0.6, true);
-                            }
-                        }
-                    } else {
-                        // 他人主页：拉黑 / 解除拉黑（只影响本机显示）。
-                        let blocked = crate::blacklist::contains(self.id);
-                        self.btn_block
-                            .render_text(ui, r, t, if blocked { tl!("unblock") } else { tl!("block") }, 0.6, true);
-                        r.y += r.h + 0.02;
-                    }
+                    let r = self.render_account_actions(ui, Rect::new(r.center().x - 0.2, r.bottom() + 0.02, 0.4, 0.1), t);
                     (ow, r.bottom() - oy + 0.04)
                 });
             });
+            self.pf_scroll = pf_scroll;
         } else {
             ui.loading(r.center().x, (r.y + r.bottom().min(ui.top)) / 2., t, WHITE, ());
         }
@@ -694,27 +764,5 @@ impl Scene for ProfileScene {
             let ct = r.center();
             ui.loading(ct.x, ct.y, t, WHITE, ());
         }
-
-        if let Some(opening) = &mut self.chart_opening {
-            opening.render(ui, t);
-        }
-        self.sf.render(ui, t);
-
-        if self.avatar_task.is_some() {
-            ui.full_loading(tl!("uploading-avatar"), t);
-        }
-        #[cfg(feature = "hykb")]
-        if self.hykb_task.is_some() {
-            ui.full_loading_simple(t);
-        }
-        #[cfg(feature = "hykb")]
-        if self.transfer_task.is_some() {
-            ui.full_loading(tl!("transfer-requesting"), t);
-        }
-        Ok(())
-    }
-
-    fn next_scene(&mut self, tm: &mut TimeManager) -> NextScene {
-        self.sf.next_scene(tm.now() as f32).unwrap_or_default()
     }
 }

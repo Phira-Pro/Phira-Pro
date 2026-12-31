@@ -248,15 +248,30 @@ pub fn store_bookmarks(key: &str, list: &[Bookmark]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Each new scene gets fresh practice controls. The caller owns this copy of Config.
+/// Only explicit edits in the practice panel survive the session. None follows
+/// the normal setting, including on upgrades from older configurations.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Overrides {
+    pub speed: Option<f32>,
+    pub flow_speed: Option<f32>,
+    pub note_scale: Option<f32>,
+    pub fade_strength: Option<f32>,
+    pub chart_debug: Option<bool>,
+    pub chart_debug_line: Option<bool>,
+    pub chart_debug_note: Option<bool>,
+}
+
 pub(crate) fn reset_session(config: &mut Config) {
     let defaults = Config::default();
-    config.speed = defaults.speed;
-    config.flow_speed = defaults.flow_speed;
-    config.fade_strength = defaults.fade_strength;
-    config.chart_debug = defaults.chart_debug;
-    config.chart_debug_line = defaults.chart_debug_line;
-    config.chart_debug_note = defaults.chart_debug_note;
+    let saved = config.practice_overrides;
+    config.speed = clamp_speed(saved.speed.unwrap_or(config.speed));
+    config.flow_speed = saved.flow_speed.unwrap_or(config.flow_speed).clamp(0.5, 4.);
+    config.note_scale = saved.note_scale.unwrap_or(config.note_scale).clamp(0.8, 1.2);
+    config.fade_strength = saved.fade_strength.unwrap_or(config.fade_strength).clamp(0., 1.);
+    config.chart_debug = saved.chart_debug.unwrap_or(config.chart_debug);
+    config.chart_debug_line = saved.chart_debug_line.unwrap_or(config.chart_debug_line);
+    config.chart_debug_note = saved.chart_debug_note.unwrap_or(config.chart_debug_note);
     config.practice = defaults.practice;
     config.practice_ramp = defaults.practice_ramp;
     config.practice_speed_start = defaults.practice_speed_start;
@@ -334,7 +349,7 @@ mod tests {
     }
 
     #[test]
-    fn each_practice_entry_resets_session_controls() {
+    fn practice_remembers_only_explicit_edits_and_resets_session_controls() {
         let mut global = Config::default();
         global.speed = 1.23;
         global.flow_speed = 3.;
@@ -347,20 +362,28 @@ mod tests {
 
         let mut first = global.clone();
         reset_session(&mut first);
-        assert_eq!([first.speed, first.flow_speed, first.note_scale, first.fade_strength], [1., 1., 0.85, 0.]);
+        assert_eq!([first.speed, first.flow_speed, first.note_scale, first.fade_strength], [1.23, 3., 0.85, 0.5]);
         assert!(!first.mods.contains(crate::config::Mods::NIGHTCORE));
         assert!(!first.practice_ramp && !first.practice.preserve_pitch);
         assert_eq!(first.auto_retry, 0.);
-        first.flow_speed = 2.;
-        first.speed = 0.61;
-        first.note_scale = 1.15;
-        let mut second = global.clone();
+        first.practice_overrides.flow_speed = Some(2.);
+        first.practice_overrides.note_scale = Some(1.15);
+        first.practice_overrides.chart_debug = Some(true);
+        first.speed = 0.61; // adaptive speed is transient
+        global.practice_overrides = first.practice_overrides;
+        let mut second: Config = serde_json::from_str(&serde_json::to_string(&global).unwrap()).unwrap();
         reset_session(&mut second);
-        assert_eq!([second.speed, second.flow_speed], [1., 1.]);
-        assert_eq!(second.note_scale, 0.85);
+        assert_eq!([second.speed, second.flow_speed], [1.23, 2.]);
+        assert_eq!(second.note_scale, 1.15);
+        assert!(second.chart_debug);
         assert_eq!(global.note_scale, 0.85);
         assert_eq!([global.speed, global.flow_speed], [1.23, 3.]);
         assert!(global.mods.contains(crate::config::Mods::NIGHTCORE));
+        global.note_scale = 0.93;
+        global.practice_overrides.note_scale = None;
+        let mut third = global.clone();
+        reset_session(&mut third);
+        assert_eq!([third.note_scale, third.flow_speed], [0.93, 2.]);
     }
     #[test]
     fn saved_ranges_accept_old_options_and_preserve_new_controls() {

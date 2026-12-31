@@ -18,8 +18,8 @@ pub struct Tabs<T> {
     items: Vec<TabItem<T>>,
     selected: usize,
 
-    y_upper: Anim<f32>,
-    y_lower: Anim<f32>,
+    upper_row: Anim<f32>,
+    lower_row: Anim<f32>,
 
     content_progress: Anim<f32>,
     prev_go_up: bool,
@@ -31,6 +31,7 @@ pub struct Tabs<T> {
 impl<T> Tabs<T> {
     const LEFT: f32 = -0.94;
     const WIDTH: f32 = 0.2;
+    const MIN_ROW_HEIGHT: f32 = 0.06;
     const DURATIONS: (f32, f32) = (0.24, 0.35);
     const CONTENT_DY: f32 = 0.06;
     const CONTENT_DURATION: f32 = 0.4;
@@ -47,8 +48,8 @@ impl<T> Tabs<T> {
                 .collect(),
             selected: 0,
 
-            y_upper: Anim::new(0.),
-            y_lower: Anim::new(0.),
+            upper_row: Anim::new(0.),
+            lower_row: Anim::new(1.),
 
             content_progress: Anim::new(1.),
             prev_go_up: false,
@@ -91,8 +92,8 @@ impl<T> Tabs<T> {
 
         self.prev = self.selected;
         self.selected = index;
-        self.y_upper.begin(t, upper);
-        self.y_lower.begin(t, lower);
+        self.upper_row.begin(t, upper);
+        self.lower_row.begin(t, lower);
         self.content_progress.start(0., 1., t, Self::CONTENT_DURATION);
 
         self.changed = true;
@@ -110,15 +111,29 @@ impl<T> Tabs<T> {
         false
     }
 
-    fn render_plain(&mut self, ui: &mut Ui, c: Color, first: bool) {
-        let height = ((ui.top * 2. - 0.22) / self.items.len().max(1) as f32).clamp(0.06, 0.125);
-        let mut r = Rect::new(Self::LEFT, -ui.top + 0.16, Self::WIDTH, height);
-        for (index, item) in self.items.iter_mut().enumerate() {
-            if index == self.selected {
-                self.y_upper.alter_to(r.y);
-                self.y_lower.alter_to(r.bottom());
-            }
+    fn default_row(screen_top: f32, count: f32) -> Rect {
+        let height = ((screen_top * 2. - 0.22) / count).clamp(Self::MIN_ROW_HEIGHT, 0.125);
+        Rect::new(Self::LEFT, -screen_top + 0.16, Self::WIDTH, height)
+    }
+
+    fn fit_rows(mut row: Rect, count: f32, default_top: f32, reserved: Option<Rect>) -> Rect {
+        if let Some(space) = reserved.filter(|space| {
+            row.x < space.right() && row.right() > space.x && row.y < space.bottom() && row.y + row.h * count > space.y
+        }) {
+            let earliest_top = row.y.min(default_top);
+            row.y = row.y.min((space.y - Self::MIN_ROW_HEIGHT * count).max(earliest_top));
+            row.h = row.h.min((space.y - row.y).max(0.) / count);
+        }
+        row
+    }
+
+    fn render_plain(&mut self, ui: &mut Ui, mut r: Rect, c: Color, first: bool) {
+        let size = 0.5 * (r.h / Self::MIN_ROW_HEIGHT).min(1.);
+        for item in &mut self.items {
             item.btn.set(ui, r);
+            if r.h == 0. {
+                continue;
+            }
             if first {
                 ui.fill_rect(r, semi_black(0.4 * c.a));
             }
@@ -126,27 +141,26 @@ impl<T> Tabs<T> {
                 .pos(r.center().x, r.center().y)
                 .anchor(0.5, 0.5)
                 .no_baseline()
-                .size(0.5)
+                .size(size)
                 .max_width((r.w - 0.02).max(0.))
                 .color(c)
                 .draw();
-            r.y += height;
+            r.y += r.h;
         }
     }
 
-    pub fn render(&mut self, ui: &mut Ui, t: f32, cr: Rect, mut f: impl FnMut(&mut Ui, &mut T) -> Result<()>) -> Result<()> {
-        // Resolve row geometry before sampling the animation, including the first frame
-        // and viewport changes; a zero-height initial highlight produces a diagonal strip.
-        let height = ((ui.top * 2. - 0.22) / self.items.len().max(1) as f32).clamp(0.06, 0.125);
-        let top = -ui.top + 0.16 + height * self.selected as f32;
-        self.y_upper.alter_to(top);
-        self.y_lower.alter_to(top + height);
-        // HUD 自定义：tab 栏整体偏移。选框用「真实栏位」当默认值，避免框和图形错位。
-        let (y_upper, y_lower) = (self.y_upper.now(t), self.y_lower.now(t));
-        let col = Rect::new(Self::LEFT, y_upper, Self::WIDTH, (y_lower - y_upper).max(0.1));
-        let key = crate::hud::cur_page().key();
-        let r = crate::hud::slot_or(ui, key, "tabs", crate::hud::Cap(true, false, false), col);
-        let off = vec2(r.x - Self::LEFT, r.y - y_upper);
+    pub fn render(&mut self, ui: &mut Ui, t: f32, cr: Rect, f: impl FnMut(&mut Ui, &mut T) -> Result<()>) -> Result<()> {
+        self.render_with_sidebar_reservation(ui, t, cr, None, f)
+    }
+
+    pub fn render_with_sidebar_reservation(
+        &mut self,
+        ui: &mut Ui,
+        t: f32,
+        cr: Rect,
+        reserved: Option<Rect>,
+        mut f: impl FnMut(&mut Ui, &mut T) -> Result<()>,
+    ) -> Result<()> {
         // 编辑模式下可以直接在这里换 tab，以便编辑其它分页里的元素。
         crate::hud::set_tab_info(self.items.len(), self.selected);
         if let Some(idx) = crate::hud::take_tab_request() {
@@ -154,13 +168,30 @@ impl<T> Tabs<T> {
                 self.goto(t, idx);
             }
         }
-        ui.scope(|ui| {
-            ui.dx(off.x);
-            ui.dy(off.y);
+        // Animate in row units so the highlight follows changes in sidebar height.
+        self.upper_row.alter_to(self.selected as f32);
+        self.lower_row.alter_to(self.selected as f32 + 1.);
+        let (upper, lower) = (self.upper_row.now(t), self.lower_row.now(t));
+        let count = self.items.len().max(1) as f32;
+        let default_row = Self::default_row(ui.top, count);
+        let key = crate::hud::cur_page().key();
+        let tab_slot = crate::hud::SlotDef::centered("tabs", [0., 0., Self::WIDTH, 0.1], crate::hud::Cap(true, false, false));
+        let custom = crate::hud::has(key, "tabs");
+        let mut row = default_row;
+        if custom {
+            let slot = crate::hud::slot(ui, key, tab_slot);
+            row.x = slot.x;
+            row.y = slot.y - upper * row.h;
+        }
+        let row = Self::fit_rows(row, count, default_row.y, reserved);
+        let highlight = Rect::new(row.x, row.y + upper * row.h, row.w, (lower - upper) * row.h);
+        if !custom {
+            crate::hud::register(key, tab_slot, highlight);
+        }
 
-            self.render_plain(ui, WHITE, true);
-
-            let r = Rect::new(Self::LEFT, y_upper, Self::WIDTH, y_lower - y_upper).nonuniform_feather(0.007, -0.012);
+        self.render_plain(ui, row, WHITE, true);
+        if highlight.h > 0. {
+            let r = highlight.nonuniform_feather(0.007, -0.012_f32.min(highlight.h * 0.2));
             rounded_rect_shadow(
                 ui,
                 r,
@@ -171,8 +202,8 @@ impl<T> Tabs<T> {
                 },
             );
             ui.fill_path(&r.rounded(0.008), WHITE);
-            ui.scissor(r, |ui| self.render_plain(ui, BLACK, false));
-        });
+            ui.scissor(r, |ui| self.render_plain(ui, row, BLACK, false));
+        }
 
         ui.fill_path(&cr.rounded(0.005), semi_black(0.4));
         ui.scissor::<Result<()>>(cr, |ui| {
@@ -199,5 +230,36 @@ impl<T> Tabs<T> {
         })?;
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn library_rows_fit_above_course_controls_on_wide_phones() {
+        const COUNT: f32 = 5.;
+        for aspect in [19.5 / 9., 20. / 9., 24. / 9.] {
+            let top = 1. / aspect;
+            let default_row = Tabs::<()>::default_row(top, COUNT);
+            let course = Rect::new(default_row.x, top - 0.115, default_row.w, 0.085);
+            let entrance = course.feather(0.015);
+            let active = Rect::new(course.x, course.y - 0.18, course.w, course.h + 0.18).feather(0.015);
+
+            let normal = Tabs::<()>::fit_rows(default_row, COUNT, default_row.y, Some(entrance));
+            let compact = Tabs::<()>::fit_rows(default_row, COUNT, default_row.y, Some(active));
+            assert!(normal.y + COUNT * normal.h <= entrance.y + 1e-6);
+            assert!(compact.y + COUNT * compact.h <= active.y + 1e-6);
+            assert!(0. < compact.h && compact.h < normal.h);
+            assert_eq!(Tabs::<()>::fit_rows(default_row, COUNT, default_row.y, None), default_row);
+        }
+    }
+
+    #[test]
+    fn course_controls_outside_sidebar_do_not_change_its_rows() {
+        let row = Tabs::<()>::default_row(0.45, 5.);
+        let course_on_right = Rect::new(0.7, 0., 0.2, 0.3);
+        assert_eq!(Tabs::<()>::fit_rows(row, 5., row.y, Some(course_on_right)), row);
     }
 }

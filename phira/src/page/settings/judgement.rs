@@ -21,6 +21,7 @@ const DETAILED: &str = "builtin-detailed";
 
 #[cfg(all(test, target_os = "windows"))]
 mod tests;
+mod upload;
 
 struct Draft {
     id: Option<String>,
@@ -744,6 +745,9 @@ impl super::Page for JudgementPage {
         if self.list.top_touch(touch, state.t) || self.scroll.touch(touch, state.t) {
             return Ok(true);
         }
+        if touch.phase == TouchPhase::Started && !self.scroll.contains(touch) {
+            return Ok(false);
+        }
         let editing = self.list.is_editing();
         if let Some(changed) = self.list.touch(touch, state.t)? {
             if editing != self.list.is_editing() || changed {
@@ -759,7 +763,8 @@ impl super::Page for JudgementPage {
         let t = state.t;
         state.render_fader(ui, |ui| {
             ui.fill_rect(r, Color::new(0.075, 0.11, 0.15, 0.94));
-            self.scroll.size((r.w, r.h));
+            let footer = upload::render(ui, r, &get_data().config, self.list.draft.as_ref().map(|d| &d.settings));
+            self.scroll.size((r.w, r.h - footer));
             ui.dx(r.x);
             ui.dy(r.y);
             self.scroll.render(ui, |ui| self.list.render(ui, r, t));

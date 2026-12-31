@@ -406,6 +406,8 @@ preset-dpi = 自动屏幕 DPI
 preset-dpi-sub = 安卓读取物理 DPI；其他平台暂用默认值，可填写设备实际 DPI
 
 judgement-settings = 判定设置
+upload-allowed = 当前设置允许上传成绩
+upload-blocked = 以下设置会阻止成绩上传
 judgement-settings-sub = 直接调整判定档位、区间与匹配规则，保存常用预设
 judgement-open = 设置
 preset-early = 提前（−）
@@ -508,3 +510,5 @@ item-aa-msaa4 = MSAA 4×
 
 item-pass-rate = 显示段落通过率
 item-pass-rate-sub = 在游玩中显示当前段落已记录的 FC 率和 AP 率。
+item-experimental-profile = 使用实验性个人主页
+item-experimental-profile-sub = 显示新版个人主页。关闭后恢复原版布局。

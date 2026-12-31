@@ -2747,7 +2747,9 @@ impl Scene for GameScene {
                         NextScene::Pop
                     }
                 }
-                // not sure if they need result. just keep it
+                GameMode::Exercise if self.res.config.practice_local_path.is_some() => {
+                    NextScene::PopWithResult(Box::new(self.res.config.practice_overrides))
+                }
                 GameMode::Exercise | GameMode::PassRate | GameMode::View | GameMode::Course => NextScene::Pop,
                 GameMode::TweakOffset => NextScene::PopWithResult(Box::new(None::<f32>)),
             }

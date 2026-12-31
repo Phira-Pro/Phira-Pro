@@ -1,8 +1,8 @@
-//! Management UI for the observer plugin API.
+//! Installation, permissions, reports and user-owned plugin settings.
 use super::{
     management::{card, card_header, row_title, PANEL},
     settings::{item_row_h, right_rect},
-    Page, SharedState,
+    NextPage, Page, SharedState,
 };
 use anyhow::Result;
 use macroquad::prelude::*;
@@ -25,7 +25,7 @@ fn plugin_details(manifest: &crate::plugins::Manifest) -> String {
     } else {
         manifest.permissions.join(" / ")
     };
-    format!(
+    let mut details = format!(
         "{}\n\n版本：{}\n作者：{}\n插件 ID：{}\nAPI：v{}\n权限：{}",
         if description.is_empty() {
             "此插件未提供介绍。"
@@ -37,18 +37,27 @@ fn plugin_details(manifest: &crate::plugins::Manifest) -> String {
         manifest.id,
         manifest.api,
         permissions,
-    )
+    );
+    if let Some(report) = crate::plugins::reports().remove(&manifest.id).filter(|r| r != "null") {
+        details.push_str("\n\n运行信息\n");
+        details.extend(report.chars().take(1800));
+        if report.chars().count() > 1800 {
+            details.push('…');
+        }
+    }
+    details
 }
 
 pub struct PluginManager {
     items: Vec<crate::plugins::Installed>,
-    rows: Vec<[DRectButton; 4]>,
+    rows: Vec<[DRectButton; 6]>,
     import: DRectButton,
     refresh: DRectButton,
     operation_limit: DRectButton,
     scroll: Scroll,
     waiting: bool,
     settings_id: Option<String>,
+    next: NextPage,
 }
 impl PluginManager {
     pub fn new() -> Self {
@@ -61,6 +70,7 @@ impl PluginManager {
             scroll: Scroll::new(),
             waiting: false,
             settings_id: None,
+            next: NextPage::None,
         };
         s.reload();
         s
@@ -86,17 +96,19 @@ impl PluginManager {
                 macro_rules! row { ($($body:tt)*) => {{ $($body)* ui.dy(item_row_h()); height += item_row_h(); }}; }
                 row! {
                     let import_rect = Rect::new(rr.x - 0.28, rr.y, rr.w, rr.h);
-                    row_title(ui, "已安装插件", Some(&format!("已安装 {} 个插件。导入 .zip 安装，首次安装默认关闭。", self.items.len())), import_rect.x);
+                    row_title(ui, "已安装插件", Some(&format!("API v{} · 已安装 {} 个插件，导入 ZIP 后手动启用", crate::plugins::API_VERSION, self.items.len())), import_rect.x);
                     self.import.render_text(ui, import_rect, t, "导入", 0.42, false);
                     self.refresh.render_text(ui, rr, t, "刷新", 0.42, false);
                 }
                 for (p, buttons) in self.items.iter().zip(self.rows.iter_mut()) {
                     ui.dy(0.025);
                     height += 0.025;
-                    card(ui, w, item_row_h() * 3., false);
+                    let has_ui = p.manifest.permissions.iter().any(|p| p == "ui.render");
+                    let can_save = has_ui && p.enabled;
+                    card(ui, w, item_row_h() * if can_save { 4. } else { 3. }, false);
                     row! {
                         let author = if p.manifest.author.trim().is_empty() { "未填写作者" } else { &p.manifest.author };
-                        card_header(ui, "插件", &p.manifest.name, &format!("版本 v{}，作者：{}", p.manifest.version, author), rr.x);
+                        card_header(ui, if has_ui { "界面" } else { "插件" }, &p.manifest.name, &format!("版本 v{}，作者：{}", p.manifest.version, author), rr.x);
                         buttons[0].render_text(ui, rr, t, if p.enabled { "已启用" } else { "已停用" }, 0.42, p.enabled);
                     }
                     row! {
@@ -109,6 +121,17 @@ impl PluginManager {
                         row_title(ui, "管理插件", Some(&p.manifest.id), settings_rect.x);
                         buttons[1].render_text(ui, settings_rect, t, "设置", 0.42, false);
                         buttons[2].render_text(ui, rr, t, "删除", 0.42, false);
+                    }
+                    if can_save {
+                        row! {
+                            let mut x = rr.x;
+                            if p.manifest.ui_page.is_some() {
+                                x -= 0.28;
+                                buttons[5].render_text(ui, Rect { x, ..rr }, t, "打开面板", 0.36, false);
+                            }
+                            row_title(ui, "界面状态", Some("将当前布局与控件状态保存到此插件的设置中"), x);
+                            buttons[4].render_text(ui, rr, t, "保存界面", 0.36, false);
+                        }
                     }
                 }
                 if self.items.is_empty() {
@@ -127,7 +150,7 @@ impl PluginManager {
                 height += 0.075;
                 row! {
                     let limit_rect = Rect::new(rr.x - 0.15, rr.y, rr.w + 0.15, rr.h);
-                    row_title(ui, "脚本操作数上限", Some("对所有插件生效；非法输入恢复默认值；帧回调固定 25000"), limit_rect.x);
+                    row_title(ui, "脚本操作数上限", Some("非法输入恢复默认值，帧和界面回调固定 25000"), limit_rect.x);
                     self.operation_limit.render_text(ui, limit_rect, t, crate::plugins::operation_limit().to_string(), 0.36, false);
                 }
                 (w, height + 0.02)
@@ -218,6 +241,19 @@ impl Page for PluginManager {
                     Ok(())
                 }
                 2 => crate::plugins::change(&id, None, None, true),
+                4 => crate::plugins::ui::save_state(&id).map(|_| {
+                    prpr::scene::show_message("界面状态已保存").ok();
+                }),
+                5 => {
+                    if let Some(title) = p.manifest.ui_page.clone() {
+                        self.next = NextPage::Overlay(Box::new(PluginPanel {
+                            id,
+                            title,
+                            route: String::new(),
+                        }));
+                    }
+                    Ok(())
+                }
                 _ => {
                     prpr::ui::Dialog::plain(p.manifest.name.clone(), plugin_details(&p.manifest))
                         .buttons(vec!["关闭".into()])
@@ -236,6 +272,47 @@ impl Page for PluginManager {
     fn render(&mut self, ui: &mut Ui, s: &mut SharedState) -> Result<()> {
         let t = s.t;
         s.render_fader(ui, |ui| self.render_inner(ui, t));
+        Ok(())
+    }
+    fn next_page(&mut self) -> NextPage {
+        std::mem::take(&mut self.next)
+    }
+}
+
+/// Uses the native page stack, title and back button. Only the selected plugin draws here.
+pub(crate) struct PluginPanel {
+    id: String,
+    title: String,
+    route: String,
+}
+
+impl PluginPanel {
+    pub(crate) fn custom(id: String, route: String) -> Self {
+        Self {
+            id,
+            title: String::new(),
+            route,
+        }
+    }
+}
+
+impl Page for PluginPanel {
+    fn label(&self) -> Cow<'static, str> {
+        self.title.clone().into()
+    }
+    fn plugin_panel(&self) -> Option<&str> {
+        Some(&self.id)
+    }
+    fn plugin_route(&self) -> &str {
+        &self.route
+    }
+    fn update(&mut self, _: &mut SharedState) -> Result<()> {
+        Ok(())
+    }
+    fn touch(&mut self, _: &Touch, _: &mut SharedState) -> Result<bool> {
+        Ok(false)
+    }
+    fn render(&mut self, _: &mut Ui, _: &mut SharedState) -> Result<()> {
         Ok(())
     }
 }

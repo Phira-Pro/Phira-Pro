@@ -2730,6 +2730,19 @@ impl Scene for GameScene {
         self.has_flash_failure()
     }
 
+    fn plugin_overlay(&self, tm: &TimeManager) -> Option<crate::extensions::Overlay> {
+        if self.hide_ui || self.failure.is_some() || tm.paused() || self.pass_rate_editor.is_some() || self.res.alpha < 1. {
+            return None;
+        }
+        Some(crate::extensions::Overlay::Game {
+            time: self.res.time,
+            duration: self.res.track_length,
+            combo: self.judge.combo(),
+            score: self.judge.displayed_score(self.res.config.has_mod(Mods::NO_COMBO_SCORE), self.res.config.theoretical_score),
+            accuracy: self.judge.real_time_accuracy(),
+        })
+    }
+
     fn next_scene(&mut self, tm: &mut TimeManager) -> NextScene {
         if self.should_exit {
             self.pass_rate.finish();

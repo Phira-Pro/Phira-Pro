@@ -150,7 +150,7 @@ impl<T> Tabs<T> {
     }
 
     pub fn render(&mut self, ui: &mut Ui, t: f32, cr: Rect, f: impl FnMut(&mut Ui, &mut T) -> Result<()>) -> Result<()> {
-        self.render_with_sidebar_reservation(ui, t, cr, None, f)
+        self.render_with_sidebar_reservation(ui, t, cr, None, (true, true), f)
     }
 
     pub fn render_with_sidebar_reservation(
@@ -159,6 +159,7 @@ impl<T> Tabs<T> {
         t: f32,
         cr: Rect,
         reserved: Option<Rect>,
+        (show_tabs, show_content): (bool, bool),
         mut f: impl FnMut(&mut Ui, &mut T) -> Result<()>,
     ) -> Result<()> {
         // 编辑模式下可以直接在这里换 tab，以便编辑其它分页里的元素。
@@ -189,8 +190,10 @@ impl<T> Tabs<T> {
             crate::hud::register(key, tab_slot, highlight);
         }
 
-        self.render_plain(ui, row, WHITE, true);
-        if highlight.h > 0. {
+        if show_tabs {
+            self.render_plain(ui, row, WHITE, true);
+        }
+        if show_tabs && highlight.h > 0. {
             let r = highlight.nonuniform_feather(0.007, -0.012_f32.min(highlight.h * 0.2));
             rounded_rect_shadow(
                 ui,
@@ -205,6 +208,9 @@ impl<T> Tabs<T> {
             ui.scissor(r, |ui| self.render_plain(ui, row, BLACK, false));
         }
 
+        if !show_content {
+            return Ok(());
+        }
         ui.fill_path(&cr.rounded(0.005), semi_black(0.4));
         ui.scissor::<Result<()>>(cr, |ui| {
             let p = if get_data().prefer_reduced_motion {

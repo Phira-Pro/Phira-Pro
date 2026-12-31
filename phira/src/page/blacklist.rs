@@ -50,6 +50,10 @@ impl BlacklistPage {
 }
 
 impl Page for BlacklistPage {
+    fn plugin_page(&self, _s: &SharedState) -> Option<crate::hud::PageId> {
+        Some(crate::hud::PageId::Blacklist)
+    }
+
     fn label(&self) -> Cow<'static, str> {
         tl!("label")
     }
@@ -118,7 +122,7 @@ impl Page for BlacklistPage {
 
         s.render_fader(ui, |ui| {
             // HUD 自定义：整页作为一个「列表大框」，可整体移动/缩放；行高可在编辑模式里调。
-            let key = crate::hud::cur_page().key();
+            let key = crate::hud::PageId::Blacklist.key();
             let outer = crate::hud::slot_or(ui, key, "list", crate::hud::Cap(true, true, true), cr.feather(-0.005));
             let row_h = crate::hud::param("blacklist", "row_h", ROW_H).clamp(0.05, 0.2);
             self.scroll.size((outer.w, outer.h));

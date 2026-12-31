@@ -1,0 +1,9 @@
+{
+  "api": 7,
+  "id": "example.prism",
+  "name": "Prism · 棱镜选曲",
+  "version": "1.0.0",
+  "author": "Phira Pro",
+  "description": "同时替换首页和本地选曲。支持曲绘、搜索、排序、分页、详情和直接游玩。点击原生谱库可以导入或下载更多谱面。建议仅启用一个整页主题。",
+  "permissions": ["ui.render", "ui.interact", "ui.override", "library.read", "navigation", "ui.animation"]
+}

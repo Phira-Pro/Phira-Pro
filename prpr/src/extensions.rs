@@ -1,5 +1,16 @@
 //! Observer-only extension boundary. Extensions cannot change chart or judgement state.
 use crate::{config::Config, core::Chart, info::ChartInfo};
+
+/// A top-level scene may opt into a read-only plugin overlay. No resource,
+/// account, chart, judge or input handles cross the boundary.
+#[derive(Clone, Copy)]
+pub enum Overlay {
+    Song,
+    Replay,
+    Ending,
+    Game { time: f64, duration: f64, combo: u32, score: u32, accuracy: f64 },
+}
+
 type ChartObserver = fn(&Chart, &ChartInfo, &Config, &[u8]);
 thread_local! { static CHART_OBSERVER: std::cell::Cell<Option<ChartObserver>> = const { std::cell::Cell::new(None) }; }
 pub fn set_chart_observer(observer: ChartObserver) {

@@ -1093,13 +1093,7 @@ impl SongScene {
             return Ok(());
         }
         let local_path = self.local_path.as_ref().unwrap();
-        let is_unlock = force_unlock
-            || (mode == GameMode::Normal
-                && get_data()
-                    .charts
-                    .iter()
-                    .find(|it| it.local_path == *local_path)
-                    .is_some_and(|it| it.info.has_unlock && !it.played_unlock));
+        let is_unlock = force_unlock || (mode == GameMode::Normal && Self::needs_unlock(local_path));
 
         // 登记本次谱面元信息，供回放录制写入（下载 URL 内容寻址，可定位到当前版本）。
         crate::replay::set_next_chart_meta(
@@ -1111,6 +1105,24 @@ impl SongScene {
             Self::global_launch(self.info.id, local_path, self.mods, mode, Some(self.background.clone()), self.record.clone(), is_unlock)?;
 
         Ok(())
+    }
+
+    fn needs_unlock(path: &str) -> bool {
+        get_data()
+            .charts
+            .iter()
+            .find(|it| it.local_path == path)
+            .is_some_and(|it| it.info.has_unlock && !it.played_unlock)
+    }
+
+    /// Direct menu launch uses the same chart mods, normal play, unlock, upload,
+    /// replay and local record pipeline as the native detail page.
+    pub(crate) fn launch_from_library(chart: &crate::data::LocalChart) -> Result<LocalSceneTask> {
+        let path = &chart.local_path;
+        let id = path.strip_prefix("download/").and_then(|id| id.parse().ok()).or(chart.info.id);
+        let record = chart.record.clone().or_else(|| get_data().local_records.get(path).cloned().flatten());
+        crate::replay::set_next_chart_meta(None, chart.info.chart_updated.map(|it| it.timestamp_millis()));
+        Self::global_launch(id, path, chart.mods, GameMode::Normal, None, record, Self::needs_unlock(path))
     }
 
     #[must_use = "futures do nothing unless you `.await` or poll them"]
@@ -2050,7 +2062,36 @@ impl SongScene {
     }
 }
 
+impl SongScene {
+    fn busy(&self) -> bool {
+        self.scene_task.is_some()
+            || self.save_task.is_some()
+            || self.upload_task.is_some()
+            || self.review_task.is_some()
+            || self.edit_tags_task.is_some()
+            || self.rate_task.is_some()
+            || self.overwrite_task.is_some()
+            || self.update_cksum_task.is_some()
+            || self.toggle_fav_task.is_some()
+            || self.export_task.is_some()
+            || self.autocomplete_task.is_some()
+    }
+}
+
 impl Scene for SongScene {
+    fn plugin_overlay(&self, _tm: &TimeManager) -> Option<prpr::extensions::Overlay> {
+        (self.tr_start.is_nan()
+            && !self.side_enter_time.is_finite()
+            && !self.sf.transiting()
+            && !self.busy()
+            && self.downloading.is_none()
+            && !self.menu.showing()
+            && !self.fav_menu.showing()
+            && !self.rate_dialog.showing()
+            && !self.tags.showing())
+        .then_some(prpr::extensions::Overlay::Song)
+    }
+
     fn on_result(&mut self, tm: &mut TimeManager, res: Box<dyn Any>) -> Result<()> {
         if let Some(&overrides) = res.downcast_ref::<prpr::practice::Overrides>() {
             if get_data().config.practice_overrides != overrides {
@@ -2183,18 +2224,7 @@ impl Scene for SongScene {
 
     fn touch(&mut self, tm: &mut TimeManager, touch: &Touch) -> Result<bool> {
         let t = tm.now() as f32;
-        if self.scene_task.is_some()
-            || self.save_task.is_some()
-            || self.upload_task.is_some()
-            || self.review_task.is_some()
-            || self.edit_tags_task.is_some()
-            || self.rate_task.is_some()
-            || self.overwrite_task.is_some()
-            || self.update_cksum_task.is_some()
-            || self.toggle_fav_task.is_some()
-            || self.export_task.is_some()
-            || self.autocomplete_task.is_some()
-        {
+        if self.busy() {
             return Ok(true);
         }
         if let Some(dl) = &mut self.downloading {

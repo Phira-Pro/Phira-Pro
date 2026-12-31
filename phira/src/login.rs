@@ -259,7 +259,7 @@ impl Login {
     /// the register/claim choice dialog or the username input). Used to keep
     /// `force()` from re-showing the picker over a sub-flow.
     #[cfg(feature = "hykb")]
-    fn is_active(&self) -> bool {
+    pub(crate) fn is_active(&self) -> bool {
         self.show
             || self.picker_show
             || self.fader.transiting()
@@ -271,6 +271,11 @@ impl Login {
             || self.hykb_pending_token.is_some()
             || self.hykb_reg_token.is_some()
             || !self.start_time.is_nan()
+    }
+
+    #[cfg(not(feature = "hykb"))]
+    pub(crate) fn is_active(&self) -> bool {
+        self.show || self.fader.transiting() || self.task.is_some() || !self.start_time.is_nan()
     }
 
     /// Force the login flow open and keep it non-dismissible until the player

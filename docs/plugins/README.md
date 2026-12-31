@@ -1,8 +1,25 @@
-# Phira Pro Plugin API v5 · 插件开发说明
+# Phira Pro Plugin API v7 · 插件开发说明
 
-API v4 新增长条渲染布局接口，v5 增加 Percy 尾端视觉偏移，详见 [Hold 渲染插件 API](hold-render.md)。旧版插件继续兼容。
+**开发界面插件**请从[控件和最小面板](ui.md)开始。使用 [v7 选曲与导航 API](ui-v7.md) 可以接管首页和本地谱库，按条件查询谱面、播放原生动画并启动正常游玩。完整示例包括 [Prism](examples/prism/) 和 [Orbit](examples/orbit/)。v1–v6 插件可继续使用原有清单与回调。
 
-当前宿主新增 **v3 回放分析能力**，继续兼容 v1/v2。既有谱面接口与示例保持原契约。PRCA 的安装、精度、算法覆盖与限制见 [PRCA 说明](./prca.md)。
+## 插件系统如何工作
+
+主程序完成授权后初始化插件。用户在「设置 → 通用 → 插件管理」导入 ZIP，宿主检查条目、大小、权限和脚本，将插件与设置保存到数据目录的 `plugins/index.json`，首次安装默认停用。启用、停用、删除、刷新或编辑 JSON 设置会重建运行时。每个启用的插件有自己的 Rhai 引擎、编译结果、报告和错误状态。
+
+| 最低版本 | 入口和权限 | 宿主如何使用结果 |
+| --- | --- | --- |
+| v1 | `on_chart` · `chart.read`，`on_result` · `result.read`，`on_frame` · `overlay.draw` | 保存当前报告，绘制轻量文字 HUD |
+| v2 | `on_chart_selected` · `chart.read`，固定 JSON 资源 | 后台分析当前选择的谱面，过期结果丢弃。显示公共难度面板还需 `overlay.draw` |
+| v3 | `on_replay_analysis` · `replay.read` 和 `report.render` | 分析用户选择的回放，校验并导出报告 |
+| v4–v5 | `on_hold_render` · `hold.render` | 重载时选取首个有效[长条布局](hold-render.md)，v5 支持 Percy 尾端偏移 |
+| v6 | `on_ui` · `ui.render`，按需增加 `ui.interact`、`ui.layout` 和 `ui.game` | 校验、缓存并绘制界面，按控件 ID 回传交互。界面状态与分析报告分开 |
+| v7 | `ui.override`、`library.read`、`navigation`、`ui.animation` | 接管首页和谱库，分页读取本地谱面，在玩家点击后导航或开局，每帧采样原生动画 |
+
+公共入口在 [plugins.rs](../../phira/src/plugins.rs)。[管理页](../../phira/src/page/plugins.rs)负责用户操作。[选谱](../../phira/src/plugins/selected.rs)和[回放分析](../../phira/src/plugins/replay_analysis.rs)在后台执行。[界面运行时](../../phira/src/plugins/ui.rs)连接 [MainScene](../../phira/src/scene/main.rs)、[原生 HUD](../../phira/src/hud.rs) 与 [prpr 场景接口](../../prpr/src/extensions.rs)。内置制谱器模组和[谱面视频原生扩展](../development/chart-video-extensions.md)有独立的加载机制。
+
+## 回放分析
+
+PRCA 的安装、精度、算法覆盖与限制见 [PRCA 说明](./prca.md)。
 
 v3 插件可以声明 `replay.read` 与 `report.render`，实现 `on_replay_analysis(ctx, settings)`。只有同时声明两项权限、实现此回调并启用的插件才显示在回放分析页。用户明确选择一份回放后运行；插件不能自行遍历文件、访问任意路径或修改游戏状态。
 
@@ -12,12 +29,9 @@ Build 91 新增 `compact.version=2` 概览、`quality.primary_source` 和逐项�
 
 返回对象必须包含 `status`（`clear`/`review`/`limited`/`conflict`）、`summary` 和 `evidence` 数组；证据最多 24 条，每条含 `family/title/detail/start/end`，起止为谱面秒。另支持 `cheat`，但必须同时声明 `calibrated=true`、`confirmed=true`，且至少两个不同 `family` 的证据各自有 `confirmed=true`；否则拒绝报告。返回值仍限制 32KiB；绘图序列由宿主持有，不通过巨大 JSON 返回值搬运。宿主校验结构、执行受控 PNG 渲染并保存 JSON；不执行任意 HTML。重计算运行在专用工作线程，通过通道返回结果与异常；用户可取消，界面和原生/脚本阶段分别检查 120 秒总预算（单次底层读取/解压不保证立即中断）。更改插件后旧任务不能覆盖新结果。
 
-下述 v2 说明描述既有谱面能力；v2 ZIP 仍声明 `api:2`，无需为兼容修改自身特征或模型。
+## 兼容性
 
-接口正式名称为 **Phira Pro Plugin API**，当前最高兼容版本为 **v5**。Manifest 和回调参数中的数值 `api` 是兼容版本号，与应用版本、插件自身 `version` 以及 Rhai 语言版本分别独立。v2 新增固定 `assets` 和 `on_chart_selected`，v3 新增回放分析，v4 新增 [Hold 渲染布局](hold-render.md)，v5 新增 Percy 视觉偏移。插件应声明所需的最低 API，旧宿主会拒绝更高版本。
-
-源码：`phira/src/plugins.rs`、`phira/src/page/plugins.rs`、`prpr/src/extensions.rs`。
-此版本运行 Rhai 1.26.1 脚本，Windows、Android 和 iOS 使用同一套接口。插件入口为「设置 → 通用 → 插件管理」，支持导入、启停、编辑 JSON 设置、查看结果和删除。首次安装默认关闭；启用后打开谱面才产生谱面分析结果。
+当前宿主使用 Rhai 1.26.1，支持 API v1–v7。清单中的数值 `api` 表示插件所需的最低接口版本，独立于应用版本、插件自身 `version` 和 Rhai 语言版本。旧宿主会拒绝更高版本。v2 模型插件仍可声明 `api: 2`，特征和模型无需改动。
 
 通用第三方模型的回调输入、模型资源、特征 schema、预测报告格式及适配检查清单见 [模型插件 I/O 规范](./model-io.md)；该规范不要求算法使用 PPSR 特征。
 
@@ -25,7 +39,7 @@ Build 91 新增 `compact.version=2` 概览、`quality.primary_source` 和逐项�
 
 插件包使用普通 `.zip`，根目录必须包含 UTF-8 文件 `manifest.json`、`main.rhai`，以及 Manifest 的 `assetFiles` 声明的 JSON 资源文件；不允许未声明的文件或子目录。压缩包不超过 2MiB，解压后总内容不超过 10MiB；单个 JSON 资源最多 8MiB，合并后的 `assets` 最多 8MiB。安装数最多 64，序列化后的插件库索引最多 24MiB。同一 ID 更新时先删除旧版本，再导入新包（删除会清除该插件设置）。脚本和设置保存在用户数据目录的 `plugins/index.json`，不是原 ZIP。
 
-Manifest 示例见 [density/manifest.json](examples/density/manifest.json)（v1）和 [ppsr/manifest.json](examples/ppsr/manifest.json)（v2）。必填 `api`（v1 数值 `1` 或当前 v2 数值 `2`）、`id`、`name`、`version`；可选 `author`、`description`、`permissions`、`settings`、`assets`、`assetFiles`。ID 仅允许 ASCII 字母、数字、点、下划线、连字符，最多 80 字节；名称非空、最多 160 字节；版本最多 80 字节，说明最多 2048 字节。`settings` 必须是 JSON 对象；管理页编辑保存的设置上限为 16KiB。v2 的 `assets` 与 `assetFiles` 资源是随插件固定安装、不能在设置页修改的 JSON 数据，合计上限 8MiB；`assetFiles` 将资源键映射到 ZIP 根目录中的 JSON 文件名，导入时解析后与内嵌 `assets` 合并，并在 `on_chart` / `on_chart_selected` 中通过 `ctx.assets` 提供。例如 PPSR Manifest 中 `"assetFiles": {"model": "model.json", "profile": "profile.json"}`，脚本仍使用 `ctx.assets.model` 和 `ctx.assets.profile`。插件作者可替换相应文件再重新打包，无需改脚本；替换模型时应同时使用与模型特征顺序及分布相匹配的画像。脚本对回调副本的改动不会持久化。未知 API 或权限拒绝安装。声明权限不会获得文件或网络访问能力。
+Manifest 示例见 [density/manifest.json](examples/density/manifest.json)（v1）和 [ppsr/manifest.json](examples/ppsr/manifest.json)（v2）。必填 `api`（整数 1–7）、`id`、`name`、`version`；可选 `author`、`description`、`permissions`、`settings`、`assets`、`assetFiles` 和 v6 的 `uiPage`。ID 仅允许 ASCII 字母、数字、点、下划线、连字符，最多 80 字节；名称非空、最多 160 字节；版本最多 80 字节，说明最多 2048 字节。`settings` 必须是 JSON 对象；管理页编辑保存的设置上限为 16KiB。v2 的 `assets` 与 `assetFiles` 资源是随插件固定安装、不能在设置页修改的 JSON 数据，合计上限 8MiB；`assetFiles` 将资源键映射到 ZIP 根目录中的 JSON 文件名，导入时解析后与内嵌 `assets` 合并，并在 `on_chart` / `on_chart_selected` 中通过 `ctx.assets` 提供。例如 PPSR Manifest 中 `"assetFiles": {"model": "model.json", "profile": "profile.json"}`，脚本仍使用 `ctx.assets.model` 和 `ctx.assets.profile`。插件作者可替换相应文件再重新打包，无需改脚本；替换模型时应同时使用与模型特征顺序及分布相匹配的画像。脚本对回调副本的改动不会持久化。未知 API 或权限拒绝安装。声明权限不会获得文件或网络访问能力。
 
 打包示例（在仓库根目录，Python 标准库）：
 
@@ -43,7 +57,7 @@ with ZipFile("ppsr.zip", "w", ZIP_DEFLATED) as archive:
 对于不带 `assetFiles` 的插件，只打包 `manifest.json` 和 `main.rhai` 即可。
 ## 回调
 
-函数都可省略。必须有两个参数 `(ctx, settings)`，返回可转 JSON 的数据；`settings` 为管理页保存的对象。函数调用之间不保证脚本全局变量保存状态。刷新或修改插件会重新加载并清除当前分析结果。分析结果只保存在运行内存，后一个谱面／结算回调覆盖前一个结果。
+回调有两个参数 `(ctx, settings)`，返回可转换为 JSON 的数据。`settings` 是管理页保存的对象。声明 `ui.render` 时必须实现 `on_ui`，其他回调按需实现。函数之间不保证共享全局变量。后一次谱面或结算回调会覆盖当前分析报告，重载会清空内存中的报告。界面插件可用 `ctx.state` 在调用之间保存状态。
 
 | 函数 | 所需权限 | 调用时机与参数 |
 | --- | --- | --- |
@@ -51,10 +65,11 @@ with ZipFile("ppsr.zip", "w", ZIP_DEFLATED) as archive:
 | `on_chart_selected(ctx, settings)` | `chart.read` | v2：选中可在本机读取的谱面后、进入游戏前；提供原始 JSON 谱面数据及元信息，插件可自行提取特征；PPSR v2 旧版兼容路径另提供 187 维宿主特征 |
 | `on_result(ctx, settings)` | `result.read` | 正常结算保存本地记录时；参数为 SimpleRecord，练习及被现有计分流程排除的局不调用 |
 | `on_frame(ctx, settings)` | `overlay.draw` | 主应用绘制阶段，每秒最多 5 次；`time` 为应用计时秒数、`fps` 为当前采样帧率 |
+| `on_ui(ctx, settings)` | `ui.render` | v6 起支持页面切换、视口变化、交互或定时刷新，详见[界面 API](ui.md) |
 
 `on_chart` 参数：
 
-- `api`：1；`name`、`level`、`difficulty`：谱面信息；`speed`、`flow_speed`：本局设置；`operation_limit`：当前非帧回调的操作预算。
+- `api` 为清单声明的版本。`name`、`level`、`difficulty`：谱面信息；`speed`、`flow_speed`：本局设置；`operation_limit`：当前非帧回调的操作预算。
 - `note_count`：非假音符总数；`notes`：按头部时间升序排列，最多 50,000 项；`truncated` 明确指出是否截断。分析算法必须检查此标志，不能把截断结果当完整谱面。
 - 每个音符含 `line`、`index`（原始判定线／音符索引，从 0 开始）、`time`、`end_time`（谱面秒，未加音频偏移，非 Hold 等于 time）、`kind`（`tap` / `drag` / `flick` / `hold`）、`above`、`speed`。
 - `raw`：解析原谱面 JSON；原数据超过 32 MiB 或并非合法 JSON 时为 JSON null（Rhai 中通常为 unit），超限时另有 `raw_truncated: true`。它保留编辑器字段，需自行检测谱面格式。标准化 notes 暂不提供逐时刻坐标、判定线动画、噪域求值接口。
@@ -83,6 +98,6 @@ PPSR v2 的现有安装包还依赖兼容字段：`feature_version`、`v2_featur
 
 pro.17 本轮更新后，选谱分析通过后台工作线程串行运行。本地文件读取、CPU 谱面解析、特征提取和 Rhai 模型计算不会占用界面线程；快速换谱、重新加载或停用插件后，旧任务结果不会覆盖当前面板。结果就绪后面板用 250ms 淡入，纹理上传和界面绘制仍在主线程执行。此调度由宿主提供，单独更换插件 ZIP 无法改变旧宿主的执行线程。
 
-没有原生动态库、文件系统、网络、系统命令、账户数据、触摸注入或判定／成绩修改接口。禁用文件模块导入；`print` 和 `debug` 不输出。谱面和结算回调默认最多 20,000,000 个操作，可在插件管理页调整；非法值回退到默认值。帧回调仍固定最多 25,000 个操作。操作超限或回调报错会暂停插件；选谱页会显示失败提示，插件管理页「详情」保留错误原因，刷新或重新启用可恢复。调用深度 32，表达式深度 64/32，变量／函数最多 256，字符串数据最多 8MiB，数组和 Map 各最多 1,000,000 项（Rhai 对嵌套容器递归累加计数），JSON 返回值最多 32KiB。操作计数不是墙钟时间保证；这些限制用于控制脚本开销，复杂算法应自行优化。
+没有原生动态库、文件系统、网络、系统命令、账户数据、触摸注入或判定／成绩修改接口。禁用文件模块导入；`print` 和 `debug` 不输出。谱面和结算回调默认最多 20,000,000 个操作，可在插件管理页调整；非法值回退到默认值。帧回调和界面回调各自固定最多 25,000 个操作。操作超限或回调报错会暂停插件；选谱页会显示失败提示，插件管理页「详情」保留错误原因，刷新或重新启用可恢复。调用深度 32，表达式深度 64/32，变量／函数最多 256，字符串数据最多 8MiB，数组和 Map 各最多 1,000,000 项（Rhai 对嵌套容器递归累加计数），JSON 返回值最多 32KiB。界面回调另有[较小的容器与资源预算](ui.md#限制与调试)。操作计数不是墙钟时间保证；这些限制用于控制脚本开销，复杂算法应自行优化。
 
 回调出错、超限或返回非 JSON 数据时，该插件暂停执行，管理页显示原因。修改设置、停用后再启用或刷新可重新加载。插件的文件读写与安装均使用应用的数据目录；插件本身不能访问该目录。开发时请在副本配置中验证耗时与错误行为。

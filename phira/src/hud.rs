@@ -306,6 +306,11 @@ pub fn has(page: &str, key: &str) -> bool {
 
 /// 读取某页面的数值参数（列表列数 / 格高这类）。非法值回退默认。
 pub fn param(page: &str, key: &str, default: f32) -> f32 {
+    if key == "row_h" && !edit_active() {
+        if let Some(height) = crate::plugins::ui::row_height(page) {
+            return height;
+        }
+    }
     with_layout(|it| it.pages.get(page).and_then(|p| p.params.get(key)).copied())
         .filter(|it| it.is_finite())
         .unwrap_or(default)
@@ -324,7 +329,8 @@ pub fn set_param(page: &str, key: &str, v: f32) {
 /// 登记一个「默认矩形由运行期算出来」的槽位（画布类区域，默认值随宽高比变）。
 ///
 /// 只把本帧要画的方框告诉编辑层，不改动布局；用户一旦拖动就会以中心锚点存下来。
-pub fn register(page: &str, def: SlotDef, rect: Rect) {
+pub fn register(page: &str, def: SlotDef, rect: Rect) -> Rect {
+    let rect = if edit_active() { rect } else { crate::plugins::ui::slot(page, def.key, def.cap, rect) };
     FRAME.with(|it| {
         it.borrow_mut().push(FrameSlot {
             page: page.to_owned(),
@@ -335,6 +341,7 @@ pub fn register(page: &str, def: SlotDef, rect: Rect) {
             edited: false,
         });
     });
+    rect
 }
 
 /// 取槽位；没有保存过就用**调用方给的运行期默认矩形**（并登记给编辑层），不改布局。
@@ -351,8 +358,7 @@ pub fn slot_or(ui: &Ui, page: &str, key: &'static str, cap: Cap, default: Rect) 
     if has(page, key) {
         slot(ui, page, def)
     } else {
-        register(page, def, default);
-        default
+        register(page, def, default)
     }
 }
 
@@ -369,6 +375,7 @@ pub fn slot(ui: &Ui, page: &str, def: SlotDef) -> Rect {
     }));
     let p = s.anchor.point(ui) + vec2(s.offset[0], s.offset[1]);
     let rect = Rect::new(p.x - s.size[0] / 2., p.y - s.size[1] / 2., s.size[0], s.size[1]);
+    let rect = if edit_active() { rect } else { crate::plugins::ui::slot(page, def.key, def.cap, rect) };
     FRAME.with(|it| {
         it.borrow_mut().push(FrameSlot {
             page: page.to_owned(),

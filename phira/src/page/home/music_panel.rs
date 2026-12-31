@@ -104,6 +104,10 @@ fn timestamp(seconds: f64) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 impl MusicPanel {
+    pub(super) fn popup_open(&self) -> bool {
+        self.popup
+    }
+
     pub fn touch(&mut self, touch: &Touch, t: f32, music: &mut MenuMusic) -> Result<bool> {
         if self.popup {
             for (i, b) in self.extra.iter_mut().enumerate() {

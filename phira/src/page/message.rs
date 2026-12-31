@@ -114,6 +114,10 @@ impl MessagePage {
 }
 
 impl Page for MessagePage {
+    fn plugin_page(&self, _s: &SharedState) -> Option<crate::hud::PageId> {
+        self.chart_task.is_none().then_some(crate::hud::PageId::Message)
+    }
+
     fn label(&self) -> Cow<'static, str> {
         tl!("label")
     }
@@ -221,7 +225,7 @@ impl Page for MessagePage {
         cr.x += d;
         cr.w -= d;
         // HUD 自定义：左侧消息列表 + 右侧正文，都可整块移动 / 缩放。
-        let key = crate::hud::cur_page().key();
+        let key = crate::hud::PageId::Message.key();
         let r = crate::hud::slot_or(ui, key, "list", crate::hud::Cap(true, true, true), Rect::new(-0.92, cr.y, 0.47, cr.h));
         let cr = crate::hud::slot_or(ui, key, "content", crate::hud::Cap(true, true, true), cr);
         s.render_fader(ui, |ui| {

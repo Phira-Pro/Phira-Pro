@@ -87,6 +87,7 @@ impl Analyzer {
             report: Value::Null,
             error: None,
             frame_tick: -1,
+            ui: None,
         };
         let value = invoke(&mut runtime, "on_replay_analysis", &data.plugin_payload(), "replay.read")
             .with_context(|| runtime.error.unwrap_or_else(|| "插件未返回分析报告".into()))?;

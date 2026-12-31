@@ -205,6 +205,10 @@ thread_local! {
 }
 
 impl Scene for EndingScene {
+    fn plugin_overlay(&self, _tm: &TimeManager) -> Option<crate::extensions::Overlay> {
+        Some(crate::extensions::Overlay::Ending)
+    }
+
     fn enter(&mut self, tm: &mut TimeManager, target: Option<RenderTarget>) -> Result<()> {
         tm.reset();
         tm.seek_to(-0.4);

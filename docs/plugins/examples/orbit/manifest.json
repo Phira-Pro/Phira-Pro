@@ -1,0 +1,20 @@
+{
+  "api": 6,
+  "id": "example.orbit",
+  "name": "Orbit · 星轨首页",
+  "version": "1.0.0",
+  "author": "Phira Pro",
+  "description": "拖动外观栏，切换配色、面板透明度和局内进度条。点击右下角齿轮，在插件管理中选择“保存界面”。切回原首页后可用顶部的 Orbit 按钮返回。",
+  "permissions": ["ui.render", "ui.interact", "ui.layout", "ui.game"],
+  "uiPage": "星轨外观",
+  "settings": { "title": "PHIRA PRO" },
+  "assets": {
+    "ui": {
+      "palettes": [
+        ["#78E8C3", "#23565C", "#10333C"],
+        ["#FFBA87", "#834C43", "#422633"],
+        ["#AAACFF", "#484B87", "#28274F"]
+      ]
+    }
+  }
+}

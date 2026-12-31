@@ -51,7 +51,7 @@ impl SelectedJob {
         let mut output = self.empty();
         for (plugin, ast) in &self.plugins {
             if !self.current() { return Ok(self.empty()); }
-            let mut runtime = Runtime { plugin: Arc::clone(plugin), engine: engine(), ast: ast.clone(), report: Value::Null, error: None, frame_tick: -1 };
+            let mut runtime = Runtime { plugin: Arc::clone(plugin), engine: engine(), ast: ast.clone(), report: Value::Null, error: None, frame_tick: -1, ui: None };
             let report = invoke(&mut runtime, "on_chart_selected", &payload, "chart.read");
             output.reports.push(PluginOutput { plugin: Arc::clone(plugin), report, error: runtime.error });
         }

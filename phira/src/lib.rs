@@ -273,7 +273,12 @@ mod dir {
     use crate::{CACHE_DIR, DATA_PATH};
 
     fn ensure(s: &str) -> Result<String> {
-        let s = format!("{}/{}", DATA_PATH.lock().unwrap().as_ref().map(|it| it.as_str()).unwrap_or("."), s);
+        // Platforms can supply an absolute cache path. Resolve relative paths only once.
+        let s = if std::path::Path::new(s).is_absolute() {
+            s.to_owned()
+        } else {
+            format!("{}/{}", DATA_PATH.lock().unwrap().as_deref().unwrap_or("."), s)
+        };
         let path = std::path::Path::new(&s);
         if !path.exists() {
             std::fs::create_dir_all(path)?;
@@ -294,7 +299,9 @@ mod dir {
     }
 
     pub fn cache_image_local() -> Result<String> {
-        ensure(&format!("{}/image", cache()?))
+        let path = format!("{}/image", cache()?);
+        std::fs::create_dir_all(&path)?;
+        Ok(path)
     }
 
     pub fn root() -> Result<String> {
@@ -788,6 +795,7 @@ async fn the_main() -> Result<()> {
                 let mut ui = prpr::ui::Ui::new(&mut painter, None);
                 macroquad::prelude::set_camera(&ui.camera());
                 plugins::render(&mut ui, tm.real_time());
+                plugins::ui::overlay(&mut ui, tm.real_time(), &main);
             }
             prpr::ext::flush_pending_texture_deletions();
             if let Some(start) = render_start {

@@ -178,6 +178,10 @@ impl ResPackPage {
 }
 
 impl Page for ResPackPage {
+    fn plugin_page(&self, _s: &SharedState) -> Option<crate::hud::PageId> {
+        self.items[self.index].load_task.is_none().then_some(crate::hud::PageId::Respack)
+    }
+
     fn label(&self) -> Cow<'static, str> {
         tl!("label")
     }
@@ -325,7 +329,7 @@ impl Page for ResPackPage {
         cr.x += d;
         cr.w -= d;
         // HUD 自定义：左侧资源包列表 + 右侧预览，都可整块移动 / 缩放。
-        let key = crate::hud::cur_page().key();
+        let key = crate::hud::PageId::Respack.key();
         let r = crate::hud::slot_or(ui, key, "list", crate::hud::Cap(true, true, true), Rect::new(-0.92, cr.y, 0.47, cr.h));
         let default_cr = cr;
         let cr = crate::hud::slot_or(ui, key, "preview", crate::hud::Cap(true, true, true), default_cr);

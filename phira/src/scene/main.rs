@@ -10,6 +10,7 @@ use crate::{
     dir, get_data, get_data_mut,
     icons::Icons,
     page::{ChartItem, ExportInfo, HomePage, NextPage, Page, ResPackItem, SharedState},
+    plugins::ui as plugin_ui,
     save_data,
     scene::{
         confirm_dialog, import_chart_to, parse_warnings_to_string, SongScene, TEX_BACKGROUND, TEX_BACKGROUND_BLUR, TEX_BACKGROUND_BLUR_DEFAULT,
@@ -49,6 +50,11 @@ use tempfile::tempfile;
 use uuid::Uuid;
 
 const LOW_PASS: f32 = 0.95;
+
+mod plugin_navigation;
+
+#[cfg(all(test, target_os = "windows"))]
+mod plugin_ui_tests;
 
 pub(crate) enum ExternalImport {
     Auto,
@@ -200,6 +206,8 @@ pub struct MainScene {
     bg_default: SafeTexture,
     bg_default_blur: SafeTexture,
     btn_back: RectButton,
+    plugin_manager: Option<RectButton>,
+    navigator: plugin_navigation::Navigator,
     icon_back: SafeTexture,
 
     pages: Vec<Box<dyn Page>>,
@@ -338,6 +346,8 @@ impl MainScene {
             bg_default: TEX_BACKGROUND_DEFAULT.with(|it| it.borrow().clone().unwrap()),
             bg_default_blur: TEX_BACKGROUND_BLUR_DEFAULT.with(|it| it.borrow().clone().unwrap()),
             btn_back: RectButton::new(),
+            plugin_manager: None,
+            navigator: Default::default(),
             icon_back: TEX_ICON_BACK.with(|it| it.borrow().clone().unwrap()),
 
             pages: Vec::new(),
@@ -367,11 +377,18 @@ impl MainScene {
         })
     }
 
-    fn pop(&mut self) {
+    fn pop(&mut self) -> Result<()> {
         if !self.pages.last().unwrap().can_play_bgm() && self.pages[self.pages.len() - 2].can_play_bgm() {
             let _ = self.state.menu_music.set_active(true);
         }
-        self.state.fader.back(self.state.t);
+        if self.pages.iter().rev().take(2).any(|p| plugin_navigation::atomic_page(&**p, &self.state)) {
+            self.pages.pop().unwrap().exit()?;
+            self.pages.last_mut().unwrap().enter(&mut self.state)?;
+            plugin_ui::reset();
+        } else {
+            self.state.fader.back(self.state.t);
+        }
+        Ok(())
     }
 
     pub fn take_imported_respack() -> Option<ResPackItem> {
@@ -381,6 +398,13 @@ impl MainScene {
 
 impl Scene for MainScene {
     fn on_result(&mut self, tm: &mut TimeManager, result: Box<dyn Any>) -> Result<()> {
+        if self.navigator.in_scene {
+            if let Ok(err) = result.downcast::<anyhow::Error>() {
+                show_error(err.context("谱面加载失败"));
+            }
+            // Normal play already persists results via SongScene's save callback.
+            return Ok(());
+        }
         if result.is::<crate::page::course::ReturnHome>() {
             while self.pages.len() > 1 {
                 self.pages.last_mut().unwrap().exit()?;
@@ -395,6 +419,10 @@ impl Scene for MainScene {
     }
 
     fn enter(&mut self, tm: &mut TimeManager, _target: Option<RenderTarget>) -> Result<()> {
+        self.navigator.in_scene = false;
+        plugin_ui::library::invalidate();
+        plugin_ui::reset();
+        self.plugin_manager = None;
         self.state.menu_music.set_active(self.pages.last().is_some_and(|it| it.can_play_bgm()))?;
         self.state.update(tm);
         self.pages.last_mut().unwrap().enter(&mut self.state)?;
@@ -410,6 +438,8 @@ impl Scene for MainScene {
     }
 
     fn pause(&mut self, tm: &mut TimeManager) -> Result<()> {
+        plugin_ui::reset();
+        self.plugin_manager = None;
         tm.pause();
         self.state.menu_music.set_active(false)?;
         self.state.update(tm);
@@ -418,6 +448,9 @@ impl Scene for MainScene {
     }
 
     fn touch(&mut self, tm: &mut TimeManager, touch: &Touch) -> Result<bool> {
+        if self.navigator.busy() || self.navigator.page.is_some() {
+            return Ok(true);
+        }
         if let Some(dialog) = &mut self.lane_import {
             if let Some(confirmed) = dialog.touch(touch, tm.real_time() as f32) {
                 let dialog = self.lane_import.take().unwrap();
@@ -458,23 +491,63 @@ impl Scene for MainScene {
         if crate::hud::edit_active() {
             return Ok(crate::hud::editor_touch(touch));
         }
-        if self.pages.last_mut().unwrap().touch(touch, s)? {
+        if self.batch_import_task.is_some() || self.course_home_fade.is_some() {
+            return Ok(true);
+        }
+        // Keep the native back button and the home recovery shortcut above all plugins.
+        let back =
+            self.pages.len() > 1 && (self.btn_back.touching() || (touch.phase == TouchPhase::Started && self.btn_back.contains(touch.position)));
+        if !back {
+            let page = self.pages.last_mut().unwrap();
+            let response = if page.plugin_panel().is_some() {
+                plugin_ui::touch_panel(touch)
+            } else if let Some(id) = page.plugin_page(s) {
+                if let Some(button) = self.plugin_manager.as_mut().filter(|_| id == crate::hud::PageId::Home) {
+                    let held = button.touching();
+                    if button.touch(touch) {
+                        page.open_destination(plugin_ui::Destination::Plugins, s)?;
+                        return Ok(true);
+                    }
+                    if held || button.touching() {
+                        return Ok(true);
+                    }
+                }
+                plugin_ui::touch(id, touch)
+            } else {
+                plugin_ui::Response::Pass
+            };
+            match response {
+                plugin_ui::Response::Open(target) => {
+                    page.open_destination(target, s)?;
+                    return Ok(true);
+                }
+                plugin_ui::Response::Navigate(action) => {
+                    if let Err(err) = self.navigate(action) {
+                        show_error(err);
+                    }
+                    return Ok(true);
+                }
+                plugin_ui::Response::Consumed => return Ok(true),
+                plugin_ui::Response::Pass => {}
+            }
+        }
+        let custom_back = back && self.pages.last().unwrap().plugin_page(s).is_some_and(|p| plugin_ui::replaced(p.key()));
+        if !custom_back && self.pages.last_mut().unwrap().touch(touch, s)? {
             return Ok(true);
         }
         if self.btn_back.touch(touch) && self.pages.len() > 1 {
             button_hit();
-            if !self.pages.last_mut().unwrap().on_back_pressed(&mut self.state) {
-                if self.pages.len() == 2 {
-                    self.state.menu_music.set_low_pass(0.)?;
-                }
-                self.pop();
-            }
+            self.back()?;
             return Ok(true);
         }
         Ok(false)
     }
 
     fn update(&mut self, tm: &mut TimeManager) -> Result<()> {
+        self.navigator.update();
+        if self.navigator.busy() {
+            return Ok(());
+        }
         if crate::page::take_local_charts_dirty() {
             self.state.reload_local_charts();
         }
@@ -537,7 +610,7 @@ impl Scene for MainScene {
             self.pages.last_mut().unwrap().on_render_chart_picked(local_path);
         }
         if !s.fader.transiting() {
-            match self.pages.last_mut().unwrap().next_page() {
+            match self.navigator.page.take().unwrap_or_else(|| self.pages.last_mut().unwrap().next_page()) {
                 NextPage::Overlay(mut sub) => {
                     if self.pages.len() == 1 {
                         s.menu_music.set_low_pass(LOW_PASS)?;
@@ -546,11 +619,16 @@ impl Scene for MainScene {
                     if !sub.can_play_bgm() {
                         s.menu_music.leave();
                     }
+                    let cut = plugin_navigation::atomic_page(&*sub, s) || plugin_navigation::atomic_page(&**self.pages.last().unwrap(), s);
                     self.pages.push(sub);
-                    s.fader.sub(s.t);
+                    if cut {
+                        plugin_ui::reset();
+                    } else {
+                        s.fader.sub(s.t);
+                    }
                 }
                 NextPage::Pop => {
-                    self.pop();
+                    self.pop()?;
                 }
                 NextPage::None => {}
             }
@@ -995,27 +1073,83 @@ impl Scene for MainScene {
         let s = &mut self.state;
         s.update(tm);
 
+        let transition = s.fader.transiting();
+        let (page, panel) = if crate::hud::edit_active()
+            || self.import_source.is_some()
+            || self.import_task.is_some()
+            || self.batch_import_task.is_some()
+            || self.lane_import.is_some()
+            || self.deeplink_dl.is_some()
+            || self.deeplink_chart.is_some()
+            || self.course_home_fade.is_some()
+        {
+            (None, None)
+        } else if transition {
+            // Keep the themed home under a pushing/popping page instead of flashing
+            // the original controls. The transition already owns all input.
+            (if self.pages.len() == 2 { self.pages[0].plugin_page(s) } else { None }, None)
+        } else {
+            let active = self.pages.last().unwrap();
+            (active.plugin_page(s), active.plugin_panel())
+        };
+        let has_panel = panel.is_some();
+        let route = if has_panel { self.pages.last().unwrap().plugin_route() } else { "" };
+        let custom = !route.is_empty();
+        let menu = plugin_ui::begin_menu(ui, page, panel, route, tm.real_time());
+        let alpha = if transition { 1. - s.fader.progress(s.t).abs() } else { 1. };
+        if menu.active {
+            ui.alpha(alpha, |ui| plugin_ui::background(ui, &self.icons));
+        }
+
         // 1. page
-        if s.fader.transiting() {
+        if transition && !menu.replace_page {
             let pos = self.pages.len() - 2;
             let old = s.fader.distance;
             s.fader.distance *= -0.6;
             self.pages[pos].render(ui, s)?;
             s.fader.distance = old;
         }
+        if transition && menu.active {
+            ui.alpha(alpha, |ui| plugin_ui::foreground(ui, &self.icons));
+        }
         s.fader.sub = true;
         s.fader.reset();
         crate::hud::begin_frame();
-        self.pages.last_mut().unwrap().render(ui, s)?;
+        if transition || !menu.replace_page {
+            self.pages.last_mut().unwrap().render(ui, s)?;
+        }
         s.fader.sub = false;
 
         // 2. title
-        if s.fader.transiting() {
+        let hide_title = page.is_some_and(|p| plugin_ui::hidden(p.key(), "title"));
+        if transition && !menu.replace_page && !hide_title {
             let pos = self.pages.len() - 2;
             s.fader.reset();
             s.fader.render_title(ui, s.t, &self.pages[pos].label());
         }
-        s.fader.for_sub(|f| f.render_title(ui, s.t, &self.pages.last().unwrap().label()));
+        if transition || (!menu.replace_page && !hide_title && !custom) {
+            s.fader.for_sub(|f| f.render_title(ui, s.t, &self.pages.last().unwrap().label()));
+        }
+        if !transition && menu.active {
+            plugin_ui::foreground(ui, &self.icons);
+        } else if has_panel {
+            ui.text("插件未显示内容，请返回插件管理查看详情")
+                .size(0.45)
+                .anchor(0.5, 0.5)
+                .pos(0., 0.)
+                .draw();
+        }
+        if !transition && menu.active && page == Some(crate::hud::PageId::Home) {
+            let p = vec2(0.937, ui.top - 0.08);
+            ui.fill_circle(p.x, p.y, 0.044, prpr::ext::semi_black(0.82));
+            let r = Rect::new(p.x - 0.032, p.y - 0.032, 0.064, 0.064);
+            ui.fill_rect(r, (*self.icons.settings, r, ScaleType::Fit));
+            self.plugin_manager
+                .get_or_insert_with(RectButton::new)
+                .set(ui, Rect::new(p.x - 0.055, p.y - 0.055, 0.11, 0.11));
+        } else {
+            self.plugin_manager = None;
+        }
 
         // 3. back
         if self.pages.len() >= 2 {
@@ -1031,13 +1165,18 @@ impl Scene for MainScene {
             ui.fill_rect(Rect::new(r.x, r.y + dy, r.w, r.h - dy), (*self.icon_back, ir, ScaleType::Fit));
         }
 
-        self.pages.last_mut().unwrap().render_top(ui, s)?;
+        if transition || !menu.replace_page {
+            self.pages.last_mut().unwrap().render_top(ui, s)?;
+        }
         if crate::hud::edit_active() {
             crate::hud::editor_render(ui);
         }
 
         if self.import_task.is_some() || self.import_source.is_some() {
             ui.full_loading(itl!("importing"), s.t);
+        }
+        if self.navigator.busy() {
+            ui.full_loading("正在加载谱面", s.t);
         }
         if let Some(dl) = &mut self.deeplink_dl {
             dl.render(ui, s.t);
@@ -1067,6 +1206,14 @@ impl Scene for MainScene {
     }
 
     fn next_scene(&mut self, _tm: &mut TimeManager) -> NextScene {
+        if let Some(next) = self.navigator.take_scene() {
+            self.state.menu_music.leave();
+            plugin_ui::reset();
+            return next;
+        }
+        if self.navigator.busy() {
+            return NextScene::None;
+        }
         if let Some(next) = self.deeplink_scene.take() {
             self.state.menu_music.leave();
             return next;

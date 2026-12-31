@@ -535,6 +535,10 @@ struct Checkpoint {
 }
 
 impl Scene for ReplayScene {
+    fn plugin_overlay(&self, _tm: &TimeManager) -> Option<prpr::extensions::Overlay> {
+        Some(prpr::extensions::Overlay::Replay)
+    }
+
     fn enter(&mut self, tm: &mut TimeManager, _target: Option<RenderTarget>) -> Result<()> {
         tm.reset();
         // `real_time()` 是「自 app 启动起」的绝对时间，必须在这里对齐，否则首帧 dt 巨大，

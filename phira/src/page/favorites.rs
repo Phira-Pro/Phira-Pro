@@ -408,6 +408,12 @@ impl FavoritesPage {
 }
 
 impl Page for FavoritesPage {
+    fn plugin_page(&self, _s: &SharedState) -> Option<crate::hud::PageId> {
+        (!self.has_task() && !self.side_enter_time.is_finite() && !self.sf.transiting()
+            && !self.edit_menu.showing() && !self.operations_menu.showing() && !self.cloud_menu.showing())
+            .then_some(crate::hud::PageId::Favorites)
+    }
+
     fn label(&self) -> Cow<'static, str> {
         ttl!("favorites")
     }

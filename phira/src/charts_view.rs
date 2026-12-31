@@ -216,6 +216,10 @@ impl ChartsView {
         self.transit.is_some()
     }
 
+    pub(crate) fn menu_open(&self) -> bool {
+        self.chart_menu.showing()
+    }
+
     pub fn on_result(&mut self, t: f32, delete: bool) {
         if let Some(transit) = &mut self.transit {
             transit.start_time = t;

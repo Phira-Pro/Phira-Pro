@@ -499,6 +499,9 @@ pub trait Scene {
     }
     fn update(&mut self, tm: &mut TimeManager) -> Result<()>;
     fn render(&mut self, tm: &mut TimeManager, ui: &mut Ui) -> Result<()>;
+    fn plugin_overlay(&self, _tm: &TimeManager) -> Option<crate::extensions::Overlay> {
+        None
+    }
     /// An opaque scene transition can reserve the screen from app overlays.
     fn suppresses_overlays(&self) -> bool {
         false
@@ -743,6 +746,13 @@ impl Main {
 
     pub fn suppresses_overlays(&self) -> bool {
         self.scenes.last().is_some_and(|scene| scene.suppresses_overlays())
+    }
+
+    pub fn plugin_overlay(&self) -> Option<crate::extensions::Overlay> {
+        if !self.top_level || self.suppresses_overlays() || DIALOG.with(|d| d.borrow().is_some()) || FULL_LOADING.with(|v| v.borrow().is_some()) {
+            return None;
+        }
+        self.scenes.last()?.plugin_overlay(&self.tm)
     }
 
     pub fn should_exit(&self) -> bool {

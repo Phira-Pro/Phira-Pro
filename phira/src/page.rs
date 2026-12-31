@@ -546,6 +546,7 @@ impl SharedState {
 
     pub fn reload_local_charts(&mut self) {
         self.charts_local = load_local();
+        crate::plugins::ui::library::invalidate();
     }
 }
 
@@ -571,6 +572,23 @@ pub enum NextPage {
 
 pub trait Page {
     fn label(&self) -> Cow<'static, str>;
+
+    /// Only explicitly supported pages expose plugin layers. A modal can temporarily opt out.
+    fn plugin_page(&self, _s: &SharedState) -> Option<crate::hud::PageId> {
+        None
+    }
+
+    fn plugin_panel(&self) -> Option<&str> {
+        None
+    }
+
+    fn plugin_route(&self) -> &str {
+        ""
+    }
+
+    fn open_destination(&mut self, _target: crate::plugins::ui::Destination, _s: &mut SharedState) -> Result<()> {
+        Ok(())
+    }
 
     /// 谱面渲染页请求弹出选谱界面。
     fn take_render_picker_request(&mut self) -> bool {

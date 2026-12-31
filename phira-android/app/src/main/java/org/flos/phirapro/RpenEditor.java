@@ -55,6 +55,23 @@ final class RpenEditor {
     private final TextView modeButton;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final AtomicBoolean bootExit = new AtomicBoolean();
+    /** 编辑器可见期间收起游戏的 Surface：两者同时出帧时部分驱动会让 WebView 合成层失效。 */
+    private static final boolean HIDE_GAME_SURFACE = true;
+    /** 周期性强制重绘，验证"合成器丢帧"能否靠重绘拉回来。 */
+    private static final boolean KEEP_ALIVE_REPAINT = true;
+    private final TextView hud;
+    private int repaintTick;
+    private int samples;
+    private double lastAvg = -1;
+    private int lastBright = -1;
+    private final Runnable keepAlive = new Runnable(){@Override public void run(){
+        if(destroyed||booting||root.getVisibility()!=View.VISIBLE)return;
+        repaintTick++;
+        web.invalidate();
+        if(repaintTick%5==0)web.postInvalidateOnAnimation();
+        if(repaintTick%3==0)updateHud();
+        handler.postDelayed(this,1200);
+    }};
     private boolean booting = true;
     private boolean destroyed;
     private boolean softwareMode;
@@ -132,7 +149,10 @@ final class RpenEditor {
             @JavascriptInterface public void ready(){activity.runOnUiThread(()->{
                 if(destroyed)return;booting=false;handler.removeCallbacks(timeout);loading.setVisibility(View.GONE);
                 Log.i(TAG, "page ready, layerType=" + web.getLayerType());
+                diag("page ready layerType="+web.getLayerType()+" surface="+surfaceState());
                 scheduleBlankCheck();
+                if(KEEP_ALIVE_REPAINT){handler.removeCallbacks(keepAlive);handler.postDelayed(keepAlive,1200);}
+                updateHud();
             });}
             @JavascriptInterface public void bootStage(String text){activity.runOnUiThread(()->{
                 if(destroyed||!booting||text==null||text.length()>160)return;
@@ -164,11 +184,25 @@ final class RpenEditor {
         modeButton.setPadding(16,8,16,8);
         modeButton.setBackgroundColor(Color.rgb(0,0,0));
         modeButton.setOnClickListener(v->{autoSwitched=false;setSoftware(!softwareMode);});
+        // 放在右下角并收窄，避免挡住网页顶栏右上角的「返回」。
         FrameLayout.LayoutParams modeLp=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT);
-        modeLp.gravity=Gravity.TOP|Gravity.END;
-        modeLp.topMargin=8;modeLp.rightMargin=8;
+        modeLp.gravity=Gravity.BOTTOM|Gravity.END;
+        modeLp.bottomMargin=6;modeLp.rightMargin=6;
         root.addView(modeButton,modeLp);
+        // 左下角的诊断条：直接看出渲染模式、探黑数值和游戏 Surface 状态。
+        hud=new TextView(activity);
+        hud.setTextColor(Color.WHITE);hud.setTextSize(9);hud.setAlpha(0.55f);
+        hud.setPadding(10,4,10,4);hud.setBackgroundColor(Color.rgb(0,0,0));
+        FrameLayout.LayoutParams hudLp=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+        hudLp.gravity=Gravity.BOTTOM|Gravity.START;
+        hudLp.leftMargin=8;hudLp.bottomMargin=6;
+        hud.setVisibility(View.GONE);
+        root.addView(hud,hudLp);
         activity.addContentView(root,new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
+        setGameSurfaceVisible(false);
+        diag("open device="+Build.MANUFACTURER+"/"+Build.MODEL+" sdk="+Build.VERSION.SDK_INT
+                +" software="+softwareRendering+" webview="+webViewVersion()+" surface="+surfaceState());
+        updateHud();
         load(false);
     }
 
@@ -195,7 +229,7 @@ final class RpenEditor {
      * 说明这一帧没上屏，自动切软件渲染兜底，并保留日志供反馈。
      */
     private void checkBlank(){
-        if(destroyed||booting||softwareMode||!root.isShown()||!root.hasWindowFocus())return;
+        if(destroyed||booting||!root.isShown()||!root.hasWindowFocus())return;
         if(Build.VERSION.SDK_INT<Build.VERSION_CODES.O)return;
         final android.view.Window window=activity.getWindow();
         if(window==null)return;
@@ -205,8 +239,8 @@ final class RpenEditor {
         final Bitmap shot=Bitmap.createBitmap(48,27,Bitmap.Config.ARGB_8888);
         try{
             PixelCopy.request(window,new Rect(0,0,width,height),shot,result->{
-                if(destroyed||booting||softwareMode||!root.isShown()||!root.hasWindowFocus())return;
-                if(result!=PixelCopy.SUCCESS){Log.w(TAG,"frame sample failed: "+result);return;}
+                if(destroyed||booting||!root.isShown()||!root.hasWindowFocus())return;
+                if(result!=PixelCopy.SUCCESS){Log.w(TAG,"frame sample failed: "+result);diag("sample failed "+result);return;}
                 int[] pixels=new int[48*27];
                 shot.getPixels(pixels,0,48,0,0,48,27);
                 long sum=0;int bright=0;
@@ -215,16 +249,73 @@ final class RpenEditor {
                     sum+=l;if(l>40)bright++;
                 }
                 double avg=sum/(double)pixels.length;
+                samples++;
+                lastAvg=avg;lastBright=bright;
                 Log.i(TAG,"frame sample avg="+String.format("%.1f",avg)+" bright="+bright);
-                if(avg<10&&bright<pixels.length/200&&!autoSwitched){
-                    autoSwitched=true;
-                    Log.w(TAG,"editor frame is black, falling back to software rendering");
-                    setSoftware(true);
+                diag("sample #"+samples+" avg="+String.format("%.1f",avg)+" bright="+bright+" mode="+(softwareMode?"SW":"HW")+" surface="+surfaceState());
+                updateHud();
+                if(avg<10&&bright<pixels.length/200){
+                    // 只有真的探到黑屏才把诊断条亮出来，平时不影响操作。
+                    if(hud.getVisibility()!=View.VISIBLE)hud.setVisibility(View.VISIBLE);
+                    if(!autoSwitched&&!softwareMode){
+                        autoSwitched=true;
+                        Log.w(TAG,"editor frame is black, falling back to software rendering");
+                        diag("black detected, switch to SW");
+                        setSoftware(true);
+                    }
                 }
+                handler.removeCallbacks(blankCheck);
+                handler.postDelayed(blankCheck,3000);
             },handler);
         }catch(RuntimeException error){
             Log.w(TAG,"frame sample unavailable",error);
         }
+    }
+
+    /** 写一行诊断日志到应用外部私有目录，用户可直接把文件发出来（不需要 adb）。 */
+    private void diag(String line){
+        try{
+            java.io.File dir=activity.getExternalFilesDir(null);
+            if(dir==null)return;
+            if(!dir.exists()&&!dir.mkdirs())return;
+            java.io.File file=new java.io.File(dir,"rpen-diag.txt");
+            if(file.length()>256*1024)file.delete();
+            java.io.FileWriter writer=new java.io.FileWriter(file,true);
+            try{
+                writer.write(new java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS",java.util.Locale.US)
+                        .format(new java.util.Date())+"  "+line+"\n");
+            }finally{
+                writer.close();
+            }
+        }catch(Exception ignored){
+        }
+    }
+
+    private static String webViewVersion(){
+        if(Build.VERSION.SDK_INT<Build.VERSION_CODES.O)return "unknown";
+        try{
+            android.content.pm.PackageInfo info=WebView.getCurrentWebViewPackage();
+            return info==null?"unknown":info.packageName+" "+info.versionName;
+        }catch(RuntimeException error){
+            return "unknown";
+        }
+    }
+
+    private String surfaceState(){
+        if(activity instanceof MainActivity)return((MainActivity)activity).gameSurfaceState();
+        return "?";
+    }
+
+    private void setGameSurfaceVisible(boolean visible){
+        if(!HIDE_GAME_SURFACE)return;
+        if(activity instanceof MainActivity)((MainActivity)activity).setGameSurfaceVisible(visible);
+    }
+
+    private void updateHud(){
+        if(hud==null||destroyed)return;
+        hud.setText(String.format(java.util.Locale.US,"%s %s avg=%.0f b=%d n=%d g=%s t=%d",
+                softwareMode?"SW":"HW",root.getVisibility()==View.VISIBLE?"V":"H",
+                lastAvg<0?0:lastAvg,lastBright<0?0:lastBright,samples,surfaceState(),repaintTick));
     }
 
     private void load(boolean safeMode){
@@ -241,22 +332,28 @@ final class RpenEditor {
     void visible(boolean visible){
         if(destroyed)return;
         root.setVisibility(visible?View.VISIBLE:View.GONE);
+        setGameSurfaceVisible(!visible);
+        diag("visible="+visible+" surface="+surfaceState());
         // Macroquad polls editor exit and trial requests in the game's draw callback.
         if(visible){
             web.onResume();web.requestFocus();
             if(!booting)scheduleBlankCheck();
+            if(KEEP_ALIVE_REPAINT){handler.removeCallbacks(keepAlive);handler.postDelayed(keepAlive,1200);}
         }else{
-            handler.removeCallbacks(blankCheck);
+            handler.removeCallbacks(blankCheck);handler.removeCallbacks(keepAlive);
             web.evaluateJavascript("globalThis.rpenMods?.editor.pause()",null);
             web.onPause();
         }
+        updateHud();
     }
     boolean back(){if(root.getVisibility()!=View.VISIBLE)return false;if(booting)requestBootExit();else web.evaluateJavascript("globalThis.phiraEditor?.requestClose()",null);return true;}
     boolean result(int request,int code,Intent data){
         return picker.result(request,code,data);
     }
     void destroy(){
-        destroyed=true;handler.removeCallbacks(timeout);handler.removeCallbacks(blankCheck);picker.destroy();
+        destroyed=true;handler.removeCallbacks(timeout);handler.removeCallbacks(blankCheck);handler.removeCallbacks(keepAlive);picker.destroy();
+        setGameSurfaceVisible(true);
+        diag("destroy");
         web.stopLoading();web.removeJavascriptInterface("PhiraEditorShell");web.destroy();
         if(root.getParent()!=null)((ViewGroup)root.getParent()).removeView(root);
     }

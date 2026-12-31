@@ -892,15 +892,15 @@ fn build_global_window_conf() -> Conf {
     #[cfg(target_os = "linux")]
     {
         // The X11/GLX swap path is smoothest while the compositor drives the
-        // cadence, so only "unlimited" starts with VSync off. Explicit caps are
-        // paced in the main loop; later setting changes go through the GLX swap
-        // interval extension.
+        // cadence, so "follow display" keeps VSync on. Explicit caps and
+        // "unlimited" pace in the main loop and start with VSync off; later
+        // setting changes go through the GLX swap interval extension.
         let limit = dir::root()
             .ok()
             .and_then(|r| std::fs::read_to_string(std::path::Path::new(&r).join("data.json")).ok())
             .and_then(|s| serde_json::from_str::<Data>(&s).ok())
             .map_or(0, |d| d.config.desktop_fps_limit);
-        conf.platform.swap_interval = Some(if limit == prpr::config::UNLIMITED_FPS { 0 } else { 1 });
+        conf.platform.swap_interval = Some(if limit == 0 { 1 } else { 0 });
     }
 
     conf

@@ -1884,25 +1884,18 @@ impl GameScene {
             if snapshot.time > target + 1e-6 {
                 continue;
             }
-            if snapshot.time < target - 1.0 {
-                break;
-            }
+            // 落点不安全（落在 Hold 体内、或紧贴下一个音符）就继续往更早的快照找。
+            // 原来只在目标前 1 秒内找，找不到就退回「最新的那份」——一旦落进 Hold 体内，
+            // `advance_to` 会把那个 Hold 直接标成已判定，它的尾判永远不会结算，
+            // 判定总数就永久少几个（最高连击也就到不了满）。
             if self.rewind_landing_ok(snapshot.time) {
                 picked = Some(snapshot.clone());
                 break;
             }
         }
-        let snapshot = picked
-            .or_else(|| {
-                self.rewind_snapshots
-                    .iter()
-                    .rev()
-                    .find(|snapshot| snapshot.time <= target + 1e-6)
-                    .cloned()
-            })
-            // 记录还没铺满整个回溯窗口（开局前几秒、或刚在暂停里倒退过）时，
-            // 退而求其次回到现有最早的一份，而不是整局重开。
-            .or_else(|| self.rewind_snapshots.front().cloned());
+        // 一个安全落点都没有（例如整段都是 Hold 时）才退回最早的一份——那时它通常在
+        // 所有 Hold 之前，仍不会切掉尾判。记录还没铺满回溯窗口时同理，不会整局重开。
+        let snapshot = picked.or_else(|| self.rewind_snapshots.front().cloned());
         let pending = snapshot.map(|snapshot| RewindPending {
             shield,
             snapshot,

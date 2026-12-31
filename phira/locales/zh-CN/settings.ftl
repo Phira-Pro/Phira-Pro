@@ -438,6 +438,8 @@ fps-top-right = 右上
 fps-bottom-left = 左下
 fps-bottom-right = 右下
 
+battle-settings = 联机对战
+battle-settings-sub = 内置穿透，一房最多 32 人，曲池取本地曲库，打完按总分排名
 plugins-settings = 插件管理
 plugins-settings-sub = 导入、启停和配置个性化插件
 preset-colors = 判定颜色

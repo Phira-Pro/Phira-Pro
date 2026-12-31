@@ -726,6 +726,7 @@ struct GeneralList {
     /// 打开「备份与还原」页。
     backup_btn: DRectButton,
     plugins_btn: DRectButton,
+    battle_btn: DRectButton,
     /// 一键把设置恢复为默认值。
     reset_settings_btn: DRectButton,
     next_page: Option<NextPage>,
@@ -796,6 +797,7 @@ impl GeneralList {
             transfer_btn: DRectButton::new(),
             backup_btn: DRectButton::new(),
             plugins_btn: DRectButton::new(),
+            battle_btn: DRectButton::new(),
             reset_settings_btn: DRectButton::new(),
             next_page: None,
 
@@ -1072,6 +1074,10 @@ impl GeneralList {
         if self.backup_btn.touch(touch, t) {
             self.next_page = Some(NextPage::Overlay(Box::new(TransferPage::new())));
             return Ok(Some(true));
+        }
+        if self.battle_btn.touch(touch, t) {
+            self.next_page = Some(NextPage::Overlay(Box::new(super::battle::BattlePage::new())));
+            return Ok(Some(false));
         }
         if self.plugins_btn.touch(touch, t) {
             self.next_page = Some(NextPage::Overlay(Box::new(super::plugins::PluginManager::new())));
@@ -1358,6 +1364,10 @@ impl GeneralList {
         item! {
             render_title(ui, tl!("item-backup"), Some(tl!("item-backup-sub")));
             self.backup_btn.render_text(ui, rr, t, tl!("backup-open"), 0.5, false);
+        }
+        item! {
+            render_title(ui, tl!("battle-settings"), Some(tl!("battle-settings-sub")));
+            self.battle_btn.render_text(ui, rr, t, "进入", 0.5, false);
         }
         item! {
             render_title(ui, tl!("plugins-settings"), Some(tl!("plugins-settings-sub")));

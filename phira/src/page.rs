@@ -1,6 +1,8 @@
 pub mod coll;
 pub use coll::CollectionPage;
 
+pub mod battle;
+
 mod blacklist;
 pub use blacklist::BlacklistPage;
 

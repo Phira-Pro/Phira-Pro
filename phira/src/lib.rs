@@ -51,6 +51,7 @@ mod images;
 mod login;
 mod menu_music;
 mod migrate;
+mod netplay;
 mod page;
 mod plugins;
 mod popup;

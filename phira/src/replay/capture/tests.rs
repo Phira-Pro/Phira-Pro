@@ -1,5 +1,6 @@
 use super::*;
 use crate::replay::{self, Replay, TouchEvent, PHASE_DOWN, PHASE_MOVE, PHASE_UP};
+use macroquad::prelude::KeyCode;
 
 fn tape(viewport: [i32; 4], screen_height: f32, source: &str) -> Replay {
     let mut capture = Capture {
@@ -92,6 +93,98 @@ fn v6_load_rebuilds_existing_flipped_display_tape_from_unchanged_raw_input() {
     assert_eq!(serde_json::to_value(&loaded.capture).unwrap(), raw);
     let reloaded = replay::from_bytes(&replay::bytes(&loaded).unwrap()).unwrap();
     assert_positions(&reloaded.touches, &expected);
+}
+
+fn keyboard_tape() -> Replay {
+    let anchor = |frame: u64, active: bool| {
+        let time = 1. + frame as f64 * 0.1;
+        Anchor {
+            frame,
+            uptime: time,
+            chart_time: time,
+            active,
+            speed: 1.,
+            viewport: [0, 0, 1920, 1080],
+            screen_height: 1080.,
+        }
+    };
+    let mut capture = Capture {
+        schema: 1,
+        anchors: vec![anchor(0, true), anchor(1, true), anchor(2, false), anchor(3, true)],
+        ..Default::default()
+    };
+    let mut push = |frame: u64, active: bool, phase: &'static str, key: KeyCode| {
+        let seq = capture.inputs.len() as u64;
+        capture.inputs.push(Input {
+            seq,
+            frame,
+            active,
+            event: prpr::input_capture::Input {
+                source: "keyboard".into(),
+                phase: phase.into(),
+                id: key as u64,
+                event_time: None,
+                observed_time: 1. + frame as f64 * 0.1,
+                x: None,
+                y: None,
+            },
+        });
+    };
+    push(0, true, "down", KeyCode::A);
+    push(0, true, "down", KeyCode::B);
+    push(0, true, "repeat", KeyCode::B);
+    push(1, true, "repeat", KeyCode::A);
+    push(1, true, "up", KeyCode::A);
+    push(1, true, "down", KeyCode::C);
+    push(2, false, "down", KeyCode::D);
+    push(3, true, "up", KeyCode::B);
+    push(3, true, "up", KeyCode::C);
+    capture.validate(1000).unwrap();
+    Replay {
+        capture: Some(capture),
+        speed: 1.,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn keyboard_playback_tracks_down_up_and_clears_on_inactive_frames() {
+    let replay = keyboard_tape();
+    let keys = replay.capture.as_ref().unwrap().playback_keys();
+    let (a, b, c) = (KeyCode::A as u64, KeyCode::B as u64, KeyCode::C as u64);
+    assert_eq!(
+        keys,
+        [
+            KeyEvent { t: 1., key: a, down: true },
+            KeyEvent { t: 1., key: b, down: true },
+            KeyEvent { t: 1.1, key: a, down: false },
+            KeyEvent { t: 1.1, key: c, down: true },
+            KeyEvent { t: 1.2, key: b, down: false },
+            KeyEvent { t: 1.2, key: c, down: false },
+        ]
+    );
+}
+
+#[test]
+fn v6_keyboard_capture_and_setting_survive_replay_round_trip() {
+    let mut original = keyboard_tape();
+    original.gameplay = Some(crate::replay::Gameplay {
+        hp_mode: false,
+        hp_disable_healing: false,
+        input_time_corrected: true,
+        hp_amount: 1.,
+        hp_scale: 1.,
+        points_damage: true,
+        use_keyboard: true,
+        note_scale: 1.,
+        flow_speed: 1.,
+        fade_strength: 0.,
+    });
+    let expected = original.capture.as_ref().unwrap().playback_keys();
+    let loaded = replay::from_bytes(&replay::bytes(&original).unwrap()).unwrap();
+    assert_eq!(loaded.source_version, 6);
+    assert!(loaded.gameplay.as_ref().unwrap().use_keyboard);
+    assert_eq!(loaded.capture.as_ref().unwrap().playback_keys(), expected);
 }
 
 #[test]

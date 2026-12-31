@@ -1,5 +1,6 @@
 //! Shared playback state for the interactive viewer and offline video.
-use crate::replay::{self, ChartRef, Replay};
+use super::keyboard;
+use crate::replay::{self, capture::KeyEvent, ChartRef, Replay};
 use anyhow::{Context, Result};
 use macroquad::prelude::*;
 use prpr::{
@@ -26,6 +27,49 @@ pub(super) struct Playback {
     pub(super) finishing_holds: HashMap<(u32, u32), f64>,
     next_touch: Vec<Option<usize>>,
     pub(super) finger_numbers: Vec<usize>,
+    keys: KeyboardState,
+}
+
+struct KeyboardState {
+    events: Vec<KeyEvent>,
+    cursor: usize,
+    active: Vec<u64>,
+}
+
+impl KeyboardState {
+    fn new(replay: &Replay) -> Self {
+        Self::from_events(replay.capture.as_ref().map_or_else(Vec::new, |capture| capture.playback_keys()))
+    }
+
+    fn from_events(events: Vec<KeyEvent>) -> Self {
+        Self {
+            events,
+            cursor: 0,
+            active: Vec::new(),
+        }
+    }
+
+    fn reset(&mut self) {
+        self.cursor = 0;
+        self.active.clear();
+    }
+
+    fn apply(&mut self, t: f64) {
+        while let Some(event) = self.events.get(self.cursor).filter(|event| event.t <= t) {
+            if event.down {
+                if !self.active.contains(&event.key) {
+                    self.active.push(event.key);
+                }
+            } else {
+                self.active.retain(|key| *key != event.key);
+            }
+            self.cursor += 1;
+        }
+    }
+
+    fn visible(&self) -> &[u64] {
+        &self.active[self.active.len().saturating_sub(keyboard::MAX_KEYS)..]
+    }
 }
 
 pub(super) async fn verify_content(replay: &Replay, fs: &mut dyn FileSystem, info: &ChartInfo) -> Result<()> {
@@ -84,6 +128,7 @@ impl Playback {
         for (i, e) in replay.touches.iter().enumerate().rev() {
             next_touch[i] = next.insert(e.id, i);
         }
+        let keys = KeyboardState::new(&replay);
         Self {
             replay,
             judge_idx: 0,
@@ -93,6 +138,7 @@ impl Playback {
             finishing_holds: HashMap::new(),
             next_touch,
             finger_numbers,
+            keys,
         }
     }
 
@@ -288,6 +334,7 @@ impl Playback {
     }
 
     pub(super) fn apply_touches(&mut self, game: &mut GameScene, t: f64) {
+        self.keys.apply(t);
         let noise = game.chart.has_block_areas();
         // Replay recorded frame times too: a stationary finger can become
         // blocked when an animated zone moves underneath it between events.
@@ -332,6 +379,14 @@ impl Playback {
             .collect::<Vec<_>>();
         game.res.time = t;
         game.update_replay_block_touches(&touches);
+    }
+
+    pub(super) fn reset_keys(&mut self) {
+        self.keys.reset();
+    }
+
+    pub(super) fn visible_keys(&self) -> &[u64] {
+        self.keys.visible()
     }
 
     pub(super) fn touch_position(&self, mut pos: Vec2, index: usize, t: f64) -> Vec2 {
@@ -421,6 +476,47 @@ mod video_tests {
     }
 }
 
+#[cfg(test)]
+mod keyboard_tests {
+    use super::*;
+
+    #[test]
+    fn keyboard_state_tracks_press_order_release_and_reset() {
+        let mut state = KeyboardState::from_events(vec![
+            KeyEvent { t: 0., key: 1, down: true },
+            KeyEvent { t: 0.5, key: 2, down: true },
+            KeyEvent { t: 1., key: 1, down: false },
+            KeyEvent { t: 1.5, key: 1, down: true },
+        ]);
+        state.apply(0.);
+        assert_eq!(state.visible(), &[1]);
+        state.apply(0.5);
+        assert_eq!(state.visible(), &[1, 2]);
+        state.apply(1.1);
+        assert_eq!(state.visible(), &[2]);
+        state.apply(2.);
+        assert_eq!(state.visible(), &[2, 1]);
+        state.reset();
+        assert!(state.visible().is_empty());
+        state.apply(1.1);
+        assert_eq!(state.visible(), &[2]);
+    }
+
+    #[test]
+    fn keyboard_state_shows_at_most_latest_ten_keys() {
+        let events = (0..12)
+            .map(|key| KeyEvent {
+                t: key as f64,
+                key,
+                down: true,
+            })
+            .collect();
+        let mut state = KeyboardState::from_events(events);
+        state.apply(20.);
+        assert_eq!(state.visible(), &[2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    }
+}
+
 impl VideoReplay {
     pub(crate) async fn load(path: PathBuf, chart: &Path, chart_id: Option<i32>) -> Result<Self> {
         let replay = tokio::task::spawn_blocking(move || replay::load(&path)).await?.context("读取回放失败")?;
@@ -479,6 +575,7 @@ impl ReplayVideoSource for VideoReplay {
                 },
             );
         }
+        keyboard::draw(&mut touch_ui, self.0.visible_keys(), config.use_keyboard);
     }
 
     fn hits(&self, scene: &GameScene) -> Vec<(f64, u32, u32)> {

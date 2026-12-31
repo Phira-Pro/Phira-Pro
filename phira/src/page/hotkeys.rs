@@ -3,7 +3,7 @@ use super::{Page, SharedState};
 use crate::{get_data, get_data_mut, save_data};
 use anyhow::Result;
 use macroquad::prelude::*;
-use prpr::{hotkeys::{Action, Bindings}, ui::{DRectButton, Scroll, Ui}};
+use prpr::{hotkeys::{key_label as label, Action, Bindings}, ui::{DRectButton, Scroll, Ui}};
 use std::borrow::Cow;
 
 fn layout() -> Vec<(KeyCode, Rect)> {
@@ -37,20 +37,6 @@ fn layout() -> Vec<(KeyCode, Rect)> {
     keys
 }
 
-fn label(key: KeyCode) -> String {
-    use KeyCode::*;
-    match key {
-        KpDivide => "÷".into(), KpMultiply => "×".into(), KpSubtract => "−".into(), KpAdd => "+".into(), KpDecimal => ".".into(), KpEnter => "Enter".into(), NumLock => "Num".into(),
-        Escape => "Esc".into(), Backspace => "Back".into(), CapsLock => "Caps".into(),
-        LeftShift|RightShift => "Shift".into(), LeftControl|RightControl => "Ctrl".into(),
-        LeftAlt|RightAlt => "Alt".into(), LeftSuper|RightSuper => "Super".into(),
-        Left => "←".into(), Right => "→".into(), Up => "↑".into(), Down => "↓".into(),
-        PageUp => "PgUp".into(), PageDown => "PgDn".into(), PrintScreen => "PrtSc".into(), ScrollLock => "ScrLk".into(),
-        GraveAccent => "`".into(), Minus => "-".into(), Equal => "=".into(), LeftBracket => "[".into(), RightBracket => "]".into(), Backslash => "\\".into(),
-        Semicolon => ";".into(), Apostrophe => "'".into(), Comma => ",".into(), Period => ".".into(), Slash => "/".into(),
-        _ => format!("{key:?}").trim_start_matches("Key").trim_start_matches("Kp").to_string(),
-    }
-}
 pub struct HotkeyPage {
     scroll: Scroll,
     keys: Vec<(KeyCode, Rect, DRectButton)>,

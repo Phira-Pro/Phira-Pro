@@ -16,13 +16,13 @@ pub(super) fn title(i: &Item) -> String {
 }
 fn status(i: &Item) -> &'static str {
     if i.binding.as_ref().is_none_or(|b| b.local_path.is_none()) && i.imported() {
-        "待关联谱面"
+        "Chart not linked"
     } else if i.binding.as_ref().is_some_and(|b| !b.verified) {
-        "关联未校验"
+        "Link not verified"
     } else if i.imported() {
-        "导入回放"
+        "Import replay"
     } else {
-        "自己录制"
+        "Self-recorded"
     }
 }
 impl ReplayManager {
@@ -40,7 +40,7 @@ impl ReplayManager {
         let w = a.w - 0.05;
         let bw = (w - 3. * GAP) / 4.;
         let top = a.y + 0.025;
-        ui.text(if self.pick_for_render { "选择渲染回放" } else { "回放管理" }).pos(x, top + 0.014).size(0.52).draw();
+        ui.text(if self.pick_for_render { "Choose a replay to render" } else { "Replay management" }).pos(x, top + 0.014).size(0.52).draw();
         let (search, close) = self.search_icons.get_or_insert_with(|| {
             (
                 SafeTexture::from(Texture2D::from_file_with_format(include_bytes!("../../../../assets/search.png"), None)),
@@ -51,25 +51,25 @@ impl ReplayManager {
         crate::page::search_bar::render(ui, &mut self.buttons[13], &mut self.search_clear, r, t, &self.query, search, close);
         let mut y = top + 0.115;
         let toolbar = [
-            (1, "导入回放"),
-            (2, "刷新列表"),
-            (14, ["最新录制", "曲名排序", "占用空间", "重要优先"][self.sort]),
-            (15, if self.multi { "完成多选" } else { "多选回放" }),
+            (1, "Import replay"),
+            (2, "Refresh list"),
+            (14, ["Newest recorded", "Sort by title", "Storage used", "Important first"][self.sort]),
+            (15, if self.multi { "Done selecting" } else { "Select replays" }),
         ];
         let toolbar = if self.pick_for_render { &toolbar[1..3] } else { &toolbar[..] };
         for (c, &(i, s)) in toolbar.iter().enumerate() {
             self.buttons[i].render_text(ui, Rect::new(x + c as f32 * (bw + GAP), y, bw, BH), t, s, 0.35, i == 15 && self.multi);
         }
         y += BH + GAP;
-        for (c, s) in ["全部回放", "自己录制", "导入回放", "缺少谱面"].iter().enumerate() {
+        for (c, s) in ["All replays", "Self-recorded", "Import replay", "Missing chart"].iter().enumerate() {
             self.buttons[c + 3].render_text(ui, Rect::new(x + c as f32 * (bw + GAP), y, bw, BH), t, *s, 0.35, self.filter == c);
         }
         y += BH + GAP;
         if self.multi {
-            for (c, (i, s)) in [(16, "全选结果"), (17, "删除所选"), (18, "导出所选")].iter().enumerate() {
+            for (c, (i, s)) in [(16, "Select all results"), (17, "Delete selected"), (18, "Export selected")].iter().enumerate() {
                 self.buttons[*i].render_text(ui, Rect::new(x + c as f32 * (bw + GAP), y, bw, BH), t, *s, 0.35, false);
             }
-            ui.text(format!("已选 {} 项", self.chosen.len()))
+            ui.text(format!("{} selected", self.chosen.len()))
                 .pos(x + 3. * (bw + GAP), y + 0.02)
                 .size(0.35)
                 .draw();
@@ -91,10 +91,10 @@ impl ReplayManager {
             self.buttons[20].render_text(ui, Rect::new(x, footer, bw, BH), t, "PRCA", 0.36, false);
         }
         if self.standalone {
-            self.buttons[0].render_text(ui, Rect::new(x + 3. * (bw + GAP), footer, bw, BH), t, "返回", 0.36, false);
+            self.buttons[0].render_text(ui, Rect::new(x + 3. * (bw + GAP), footer, bw, BH), t, "Back", 0.36, false);
         }
         let items = self.visible();
-        ui.text(format!("{} 个回放", items.len()))
+        ui.text(format!("{} replays", items.len()))
             .pos(x + bw + GAP, footer + 0.025)
             .size(0.3)
             .color(semi_white(0.65))
@@ -117,8 +117,8 @@ impl ReplayManager {
             self.scroll.render(ui, |ui| {
                 let mut y = 0.;
                 if self.choosing_chart {
-                    ui.text("选择录制时的本地谱面").pos(0.02, 0.02).size(0.4).draw();
-                    self.buttons[10].render_text(ui, Rect::new(w - bw, 0., bw, BH), t, "取消关联", 0.35, false);
+                    ui.text("Choose the local chart used for recording").pos(0.02, 0.02).size(0.4).draw();
+                    self.buttons[10].render_text(ui, Rect::new(w - bw, 0., bw, BH), t, "Unlink", 0.35, false);
                     y = 0.11;
                     for (i, (name, path)) in charts.iter().enumerate() {
                         let r = Rect::new(0., y, w, RH);
@@ -153,9 +153,9 @@ impl ReplayManager {
                         ui.text(title(item)).pos(0.025, y + 0.018).size(0.46).max_width(w - 0.25).draw();
                         ui.text(if self.multi {
                             if selected {
-                                "已选中"
+                                "Selected"
                             } else {
-                                "未选中"
+                                "Not selected"
                             }
                         } else {
                             status(item)
@@ -169,7 +169,7 @@ impl ReplayManager {
                             .meta
                             .recorded_at
                             .map(|time| crate::history::Record { time, ..Default::default() }.time_text())
-                            .unwrap_or("时间未记录".into());
+                            .unwrap_or("Time not recorded".into());
                         ui.text(format!("{}    {}    {}", item.player(), item.meta.level, date))
                             .pos(0.025, y + 0.083)
                             .size(0.29)
@@ -180,9 +180,9 @@ impl ReplayManager {
                             .record
                             .as_ref()
                             .map(|r| format!("{:07}    {:.2}%", r.score, r.accuracy * 100.))
-                            .unwrap_or("成绩未记录".into());
+                            .unwrap_or("Score not recorded".into());
                         ui.text(score).pos(0.025, y + 0.135).size(0.34).draw();
-                        ui.text(format!("{}    {}", item.mode, item.speed.map(|s| format!("{s:.2}×")).unwrap_or("速度未记录".into())))
+                        ui.text(format!("{}    {}", item.mode, item.speed.map(|s| format!("{s:.2}×")).unwrap_or("Speed not recorded".into())))
                             .pos(w - 0.025, y + 0.151)
                             .anchor(1., 0.5)
                             .size(0.29)
@@ -193,12 +193,12 @@ impl ReplayManager {
                             let keep = item.binding.as_ref().is_some_and(|b| b.keep);
                             for (row, actions) in [
                                 [
-                                    (7, "播放回放"),
-                                    (8, "导出回放"),
-                                    (9, "删除回放"),
-                                    (19, if keep { "取消重要" } else { "标为重要" }),
+                                    (7, "Play replay"),
+                                    (8, "Export replay"),
+                                    (9, "Delete replay"),
+                                    (19, if keep { "Unmark important" } else { "Mark as important" }),
                                 ],
-                                [(10, "关联谱面"), (11, "下载谱面"), (12, "录制版本"), (usize::MAX, "")],
+                                [(10, "Link chart"), (11, "Download chart"), (12, "Recorded version"), (usize::MAX, "")],
                             ]
                             .iter()
                             .enumerate()
@@ -220,7 +220,7 @@ impl ReplayManager {
                         y += h + GAP;
                     }
                     if items.is_empty() {
-                        ui.text(if self.pick_for_render { "暂无可选回放，可在回放文件管理中导入" } else { "暂无回放，请导入文件或调整搜索条件" })
+                        ui.text(if self.pick_for_render { "No replays available; import one from replay file management" } else { "No replays yet; import a file or adjust the search" })
                             .pos(0.025, 0.035)
                             .size(0.37)
                             .max_width(w - 0.05)

@@ -400,7 +400,7 @@ impl Scene for MainScene {
     fn on_result(&mut self, tm: &mut TimeManager, result: Box<dyn Any>) -> Result<()> {
         if self.navigator.in_scene {
             if let Ok(err) = result.downcast::<anyhow::Error>() {
-                show_error(err.context("谱面加载失败"));
+                show_error(err.context("Failed to load chart"));
             }
             // Normal play already persists results via SongScene's save callback.
             return Ok(());
@@ -1135,7 +1135,7 @@ impl Scene for MainScene {
         if !transition && menu.active {
             plugin_ui::foreground(ui, &self.icons);
         } else if has_panel {
-            ui.text("插件未显示内容，请返回插件管理查看详情")
+            ui.text("The plugin didn't show anything; go back to plugin management for details")
                 .size(0.45)
                 .anchor(0.5, 0.5)
                 .pos(0., 0.)
@@ -1185,7 +1185,7 @@ impl Scene for MainScene {
             ui.full_loading(itl!("importing"), s.t);
         }
         if self.navigator.busy() {
-            ui.full_loading("正在加载谱面", s.t);
+            ui.full_loading("Loading chart", s.t);
         }
         if let Some(dl) = &mut self.deeplink_dl {
             dl.render(ui, s.t);

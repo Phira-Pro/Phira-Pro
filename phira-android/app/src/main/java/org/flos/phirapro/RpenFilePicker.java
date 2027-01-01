@@ -71,7 +71,7 @@ final class RpenFilePicker {
     }
     private void readDirectory(Uri tree){
             final int job=generation;
-            progress=new ProgressDialog(activity);progress.setMessage("正在读取所选文件夹");progress.setIndeterminate(true);progress.setCancelable(true);progress.setOnCancelListener(dialog->cancel());progress.show();
+            progress=new ProgressDialog(activity);progress.setMessage("Reading the selected folder");progress.setIndeterminate(true);progress.setCancelable(true);progress.setOnCancelListener(dialog->cancel());progress.show();
             worker.execute(()->{
                 File archive=null;
                 try{
@@ -84,7 +84,7 @@ final class RpenFilePicker {
                     });
                 }catch(Exception error){
                     if(archive!=null)archive.delete();
-                    handler.post(()->{if(job!=generation || destroyed)return;dismiss();finish(null);Toast.makeText(activity,"无法读取文件夹，请选择可访问且不超过 512 MiB、20000 个文件的目录",Toast.LENGTH_LONG).show();});
+                    handler.post(()->{if(job!=generation || destroyed)return;dismiss();finish(null);Toast.makeText(activity,"Couldn't read the folder; choose an accessible folder with at most 512 MiB and 20,000 files",Toast.LENGTH_LONG).show();});
                 }
             });
     }

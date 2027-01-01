@@ -19,7 +19,7 @@ impl<T: Send + 'static> Work<T> {
         let slot = if name == "prca-analysis" {
             ANALYSES
                 .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| (n < 2).then_some(n + 1))
-                .map_err(|_| anyhow::anyhow!("上一项分析仍在结束，请稍后重试"))?;
+                .map_err(|_| anyhow::anyhow!("The previous analysis is still finishing; try again shortly"))?;
             Some(AnalysisSlot)
         } else {
             None
@@ -46,19 +46,19 @@ impl<T: Send + 'static> Work<T> {
                         .downcast_ref::<String>()
                         .map(String::as_str)
                         .or_else(|| panic.downcast_ref::<&str>().copied())
-                        .unwrap_or("未知错误");
-                    Err(anyhow::anyhow!("后台任务异常：{reason}"))
+                        .unwrap_or("Unknown error");
+                    Err(anyhow::anyhow!("Background task error: {reason}"))
                 });
                 let _ = tx.send(result);
             })
-            .context("无法启动分析线程")?;
+            .context("Couldn't start the analysis thread")?;
         Ok(Self { receiver })
     }
     pub fn take(&mut self) -> Option<Result<T>> {
         match self.receiver.try_recv() {
             Ok(v) => Some(v),
             Err(TryRecvError::Empty) => None,
-            Err(TryRecvError::Disconnected) => Some(Err(anyhow::anyhow!("后台线程已结束，但未返回分析结果"))),
+            Err(TryRecvError::Disconnected) => Some(Err(anyhow::anyhow!("The background thread ended without returning an analysis result"))),
         }
     }
 }

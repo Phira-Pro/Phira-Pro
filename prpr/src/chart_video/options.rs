@@ -103,7 +103,7 @@ impl VideoOptions {
         let range = Self::MIN_DIMENSION..=Self::MAX_DIMENSION;
         ensure!(
             range.contains(&width) && range.contains(&height),
-            "宽高须在 {} 到 {} 像素之间",
+            "Width and height must be between {} and {} pixels",
             Self::MIN_DIMENSION,
             Self::MAX_DIMENSION
         );
@@ -111,10 +111,10 @@ impl VideoOptions {
     }
 
     pub fn validate(&self) -> Result<()> {
-        ensure!((1..=240).contains(&self.fps), "帧率必须在 1 到 240 之间");
+        ensure!((1..=240).contains(&self.fps), "Frame rate must be between 1 and 240");
         Self::validate_dimensions(self.width, self.height)?;
-        ensure!(self.start.is_finite() && self.start >= 0., "起始时间无效");
-        ensure!(self.end.is_none_or(|end| end.is_finite() && end > self.start), "结束时间必须晚于开始时间");
+        ensure!(self.start.is_finite() && self.start >= 0., "Invalid start time");
+        ensure!(self.end.is_none_or(|end| end.is_finite() && end > self.start), "End time must be later than start time");
         self.presentation.validate()
     }
     pub fn frame_count(&self, duration: f64) -> u64 {
@@ -197,7 +197,7 @@ impl Default for ResultDisplay {
             challenge: String::new(),
             challenge_color: 4,
             score_increase: String::new(),
-            collected_title: "已获得".into(),
+            collected_title: "Obtained".into(),
             collected_text: String::new(),
             custom: false,
             score: 1_000_000,
@@ -268,27 +268,27 @@ impl PresentationOptions {
     }
 
     pub fn validate(&self) -> Result<()> {
-        ensure!(self.opening || self.playing || self.ending, "至少选择一个演出阶段");
+        ensure!(self.opening || self.playing || self.ending, "Choose at least one presentation stage");
         for (name, value, minimum, maximum) in [
-            ("开场", self.opening_seconds, 1., 60.),
-            ("入场", self.enter_seconds, 0., 5.),
-            ("退场", self.exit_seconds, 0., 5.),
-            ("结算", self.ending_seconds, 2., 120.),
+            ("Opening", self.opening_seconds, 1., 60.),
+            ("Intro", self.enter_seconds, 0., 5.),
+            ("Outro", self.exit_seconds, 0., 5.),
+            ("Ending", self.ending_seconds, 2., 120.),
         ] {
-            ensure!(value.is_finite() && (minimum..=maximum).contains(&value), "{name}时长超出范围");
+            ensure!(value.is_finite() && (minimum..=maximum).contains(&value), "{name} length is out of range");
         }
         for gain in [self.audio.music_volume, self.audio.hitsound_volume, self.audio.ending_volume] {
-            ensure!(gain.is_finite() && (0. ..=2.).contains(&gain), "音量必须在 0 到 2 之间");
+            ensure!(gain.is_finite() && (0. ..=2.).contains(&gain), "Volume must be between 0 and 2");
         }
-        ensure!(self.audio.fade_seconds.is_finite() && (0. ..=5.).contains(&self.audio.fade_seconds), "音频渐变时长无效");
+        ensure!(self.audio.fade_seconds.is_finite() && (0. ..=5.).contains(&self.audio.fade_seconds), "Invalid audio fade length");
         ensure!(
             self.audio.ending_delay_seconds.is_finite() && (0. ..=10.).contains(&self.audio.ending_delay_seconds),
-            "结算音乐延迟必须在 0 到 10 秒之间"
+            "Ending music delay must be between 0 and 10 s"
         );
-        ensure!(self.result.accuracy.is_finite() && (0. ..=100.).contains(&self.result.accuracy), "准度必须在 0 到 100 之间");
-        ensure!(self.result.score <= 1_000_000, "展示分数不能超过 1000000");
-        ensure!(self.result.rks.is_none_or(|v| v.is_finite() && (0. ..=100.).contains(&v)), "RKS 展示值无效");
-        ensure!(self.result.challenge_color <= 5, "课题颜色无效");
+        ensure!(self.result.accuracy.is_finite() && (0. ..=100.).contains(&self.result.accuracy), "Accuracy must be between 0 and 100");
+        ensure!(self.result.score <= 1_000_000, "Displayed score can't exceed 1000000");
+        ensure!(self.result.rks.is_none_or(|v| v.is_finite() && (0. ..=100.).contains(&v)), "Invalid RKS display value");
+        ensure!(self.result.challenge_color <= 5, "Invalid course colour");
         for text in [
             &self.metadata.title,
             &self.metadata.composer,
@@ -306,7 +306,7 @@ impl PresentationOptions {
             &self.result.collected_title,
             &self.result.collected_text,
         ] {
-            ensure!(text.chars().count() <= 256, "展示文本不能超过 256 个字符");
+            ensure!(text.chars().count() <= 256, "Display text can't exceed 256 characters");
         }
         Ok(())
     }

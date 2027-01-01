@@ -42,7 +42,7 @@ pub struct ReplayAnalysisScene {
 impl ReplayAnalysisScene {
     pub fn new(selected: Option<PathBuf>) -> Result<Self> {
         let analyzers = replay_analysis::available();
-        anyhow::ensure!(!analyzers.is_empty(), "请先在插件管理安装并启用 PRCA");
+        anyhow::ensure!(!analyzers.is_empty(), "Install and enable PRCA in plugin management first");
         let analyzer = analyzers.iter().position(|a| a.id == "phira-pro.prca").unwrap_or(0);
         Ok(Self {
             analyzers,
@@ -59,18 +59,18 @@ impl ReplayAnalysisScene {
             preview: None,
             save: None,
             waiting: false,
-            status: "选择一份本地回放，再点击开始分析；导入文件后会自动分析。".into(),
+            status: "Choose a local replay, then hit start analysis; imported files are analysed automatically.".into(),
             next: None,
             back_icon: None,
         })
     }
     fn start(&mut self) -> Result<()> {
-        let path = self.selected.clone().context("请先选择回放")?;
+        let path = self.selected.clone().context("Choose a replay first")?;
         self.control.cancel();
         self.output = None;
         self.preview = None;
         let active = self.analyzers[self.analyzer].clone();
-        anyhow::ensure!(active.current(), "插件已变更，请返回后重新打开 PRCA");
+        anyhow::ensure!(active.current(), "The plugin changed; go back and reopen PRCA");
         self.control = Control::default();
         let preferred = self
             .items
@@ -86,7 +86,7 @@ impl ReplayAnalysisScene {
             destination: PathBuf::from(crate::dir::root()?).join("replays/analysis"),
             control: self.control.clone(),
         };
-        self.status = "正在分析".into();
+        self.status = "Analysing".into();
         match Work::spawn("prca-analysis", move || job.execute()) {
             Ok(work) => self.task = Some(work),
             Err(e) => {
@@ -99,7 +99,7 @@ impl ReplayAnalysisScene {
     fn cancel(&mut self) {
         self.control.cancel();
         self.task = None;
-        self.status = "分析已取消".into();
+        self.status = "Analysis cancelled".into();
     }
 }
 impl Drop for ReplayAnalysisScene {
@@ -128,11 +128,11 @@ impl Scene for ReplayAnalysisScene {
         if self.task.is_some() {
             if !self.analyzers[self.analyzer].current() {
                 self.cancel();
-                self.status = "插件已变更，旧分析已取消，请返回后重新打开。".into();
+                self.status = "The plugin changed, so the old analysis was cancelled; go back and reopen.".into();
             } else if let Err(e) = self.control.check() {
                 self.task = None;
                 self.control.cancel();
-                self.status = format!("分析未完成：{e}");
+                self.status = format!("Analysis incomplete: {e}");
             }
         }
         if self.waiting {
@@ -140,7 +140,7 @@ impl Scene for ReplayAnalysisScene {
                 if id == "prca_replay_import" {
                     self.waiting = false;
                     if !path.is_empty() {
-                        self.status = "正在导入回放".into();
+                        self.status = "Importing replay".into();
                         self.import_task = Some(Work::spawn("prca-import", move || library::import_package(std::path::Path::new(&path)))?);
                     }
                 } else {
@@ -157,11 +157,11 @@ impl Scene for ReplayAnalysisScene {
                         self.selected = Some(imported[0].0.clone());
                         self.start()?;
                     } else {
-                        self.status = "已导入多个回放，请选择一份进行分析。".into();
+                        self.status = "Multiple replays imported; choose one to analyse.".into();
                     }
                 }
                 Err(e) => {
-                    self.status = format!("导入失败：{e:#}");
+                    self.status = format!("Import failed: {e:#}");
                     show_error(e);
                 }
             }
@@ -170,12 +170,12 @@ impl Scene for ReplayAnalysisScene {
             self.task = None;
             match result {
                 Ok(mut output) => {
-                    self.status = "分析完成".into();
+                    self.status = "Analysis complete".into();
                     self.preview = Some(preview::Preview::new(output.png.clone(), std::mem::take(&mut output.image)));
                     self.output = Some(output);
                 }
                 Err(e) => {
-                    self.status = format!("分析未完成：{e:#}");
+                    self.status = format!("Analysis incomplete: {e:#}");
                     show_error(e);
                 }
             }
@@ -208,7 +208,7 @@ impl Scene for ReplayAnalysisScene {
                 if self.selected.is_some() {
                     self.start()?;
                 } else {
-                    show_message("请先选择一份回放").warn();
+                    show_message("Choose a replay first").warn();
                 }
             }
             return Ok(true);
@@ -241,7 +241,7 @@ impl Scene for ReplayAnalysisScene {
         for (i, row) in self.rows.iter_mut().enumerate() {
             if row.touch(touch) {
                 self.selected = Some(self.items[i].path.clone());
-                self.status = "已选择回放，点击开始分析。".into();
+                self.status = "Replay selected; hit start analysis.".into();
                 return Ok(true);
             }
         }
@@ -269,8 +269,8 @@ impl Scene for ReplayAnalysisScene {
             .no_baseline()
             .size(1.2)
             .draw_using(&prpr::core::BOLD_FONT);
-        let start_label = if self.task.is_some() { "取消分析" } else { "开始分析" };
-        for (c, (i, label)) in [(1, "本地回放"), (2, "导入回放"), (4, start_label), (11, "查看结果")].iter().enumerate() {
+        let start_label = if self.task.is_some() { "Cancel analysis" } else { "Start analysis" };
+        for (c, (i, label)) in [(1, "Local replays"), (2, "Import replay"), (4, start_label), (11, "View results")].iter().enumerate() {
             self.buttons[*i].render_text(ui, Rect::new(r.x + c as f32 * (bw + 0.014), r.y + 0.14, bw, bh), t, *label, 0.35, false);
         }
         ui.text(&self.status).pos(r.x, r.y + 0.24).size(0.32).max_width(r.w).draw();
@@ -280,9 +280,9 @@ impl Scene for ReplayAnalysisScene {
             let progress = if self.import_task.is_some() { 0.08 } else { self.control.fraction() };
             ui.fill_rect(Rect::new(bar.x, bar.y, bar.w * progress.max(0.005), bar.h), Color::from_rgba(88, 178, 235, 255));
             ui.text(if self.import_task.is_some() {
-                "正在导入回放".into()
+                "Importing replay".into()
             } else {
-                format!("{}  阶段 {}/6  {:.0}%", self.control.stage(), self.control.stage_number(), progress * 100.)
+                format!("{}  stage {}/6  {:.0}%", self.control.stage(), self.control.stage_number(), progress * 100.)
             })
             .pos(bar.x, bar.y - 0.075)
             .size(0.4)
@@ -319,7 +319,7 @@ impl Scene for ReplayAnalysisScene {
                             ui.stroke_path(&rect.rounded(0.009), 0.0025, Color::from_rgba(104, 196, 243, 255));
                         }
                         ui.text(if item.meta.name.is_empty() {
-                            "未记录谱面名称"
+                            "Chart name not recorded"
                         } else {
                             &item.meta.name
                         })
@@ -333,13 +333,13 @@ impl Scene for ReplayAnalysisScene {
                             .max_width(body.w - 0.05)
                             .draw();
                         if selected {
-                            ui.text("已选择").pos(body.w - 0.025, y + 0.032).anchor(1., 0.5).size(0.3).draw();
+                            ui.text("Selected").pos(body.w - 0.025, y + 0.032).anchor(1., 0.5).size(0.3).draw();
                         }
                         self.rows[i].set(ui, rect);
                         y += 0.165;
                     }
                     if self.items.is_empty() {
-                        ui.text("暂无本地回放，请点击导入回放。").pos(0.02, 0.03).size(0.4).draw();
+                        ui.text("No local replays yet; tap import replay.").pos(0.02, 0.03).size(0.4).draw();
                         y = 0.2;
                     }
                     (body.w, y)

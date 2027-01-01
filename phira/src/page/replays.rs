@@ -164,7 +164,7 @@ impl ReplayManager {
     }
     fn find_chart(&mut self, path: PathBuf, preferred: Option<String>) {
         let candidates = crate::get_data().charts.iter().map(|c| c.local_path.clone()).collect::<Vec<_>>();
-        self.status = "正在校验谱面…".into();
+        self.status = "Verifying chart…".into();
         self.task = Some(Box::pin(async move {
             let replay = replay::load(&path)?;
             let result = library::match_chart(&replay, preferred.as_deref(), &candidates).await?;
@@ -198,11 +198,11 @@ impl ReplayManager {
                                 self.selected = Some(path.clone());
                                 self.reload();
                                 if !added {
-                                    show_message("此回放已在管理列表中");
+                                    show_message("This replay is already in the manager");
                                 }
                                 self.find_chart(path, None);
                             }
-                            Err(err) => show_error(err.context("导入回放失败")),
+                            Err(err) => show_error(err.context("Failed to import replay")),
                         }
                     }
                 } else {
@@ -222,20 +222,20 @@ impl ReplayManager {
                             }
                         }
                         self.status = if verified {
-                            "谱面内容校验一致"
+                            "Chart content verified"
                         } else {
-                            "旧回放未记录内容指纹；关联未校验"
+                            "Old replay has no content fingerprint; the link is unverified"
                         }
                         .into();
                         self.reload();
                         self.play_task = Some(Box::pin(async move { crate::scene::replay::ReplayScene::new_bound(path, local, verified).await }));
                     }
-                    Ok((_, Match::Missing)) => self.status = "缺少所需谱面。回放已暂存；请选择本地谱面，或前往下载在线谱面。".into(),
-                    Ok((_, Match::WrongVersion)) => self.status = "谱面版本不一致。请导入录制时的谱面版本后重新关联。".into(),
-                    Ok((_, Match::WrongAudio)) => self.status = "谱面内容一致，但音乐版本不同。请使用录制时的音乐文件。".into(),
-                    Ok((_, Match::WrongServer)) => self.status = "回放来自其他谱面服务器。请切换至对应服务器后重新关联。".into(),
+                    Ok((_, Match::Missing)) => self.status = "The required chart is missing. The replay is kept; choose a local chart, or go download the online chart.".into(),
+                    Ok((_, Match::WrongVersion)) => self.status = "Chart version mismatch. Import the chart version used for recording, then link again.".into(),
+                    Ok((_, Match::WrongAudio)) => self.status = "Chart content matches, but the music version differs. Use the music file from the recording.".into(),
+                    Ok((_, Match::WrongServer)) => self.status = "The replay comes from another chart server. Switch to that server, then link again.".into(),
                     Err(err) => {
-                        self.status = "打开回放失败".into();
+                        self.status = "Failed to open replay".into();
                         show_error(err);
                     }
                 }
@@ -258,7 +258,7 @@ impl ReplayManager {
                         self.waiting_download = true;
                         self.next = Some(NextScene::Overlay(Box::new(scene)));
                     }
-                    Err(err) => show_error(err.context("打开在线谱面失败")),
+                    Err(err) => show_error(err.context("Failed to open the online chart")),
                 }
             }
         }
@@ -273,7 +273,7 @@ impl ReplayManager {
                         }));
                     }
                 }
-                Err(err) => show_error(err.context("下载录制版本失败")),
+                Err(err) => show_error(err.context("Failed to download the recorded version")),
             }
         }
         if let Some(task) = &mut self.install_task {
@@ -293,7 +293,7 @@ impl ReplayManager {
                             self.find_chart(path, Some(local));
                         }
                     }
-                    Err(err) => show_error(err.context("录制版本校验失败")),
+                    Err(err) => show_error(err.context("Recorded version verification failed")),
                 }
             }
         }
@@ -353,8 +353,8 @@ impl ReplayManager {
                 .filter(|i| self.chosen.contains(&i.path) && !i.binding.as_ref().is_some_and(|b| b.keep))
                 .map(|i| i.path.clone())
                 .collect();
-            prpr::ui::Dialog::simple(format!("删除选中的 {} 个回放？重要回放会保留，成绩历史不受影响。", paths.len()))
-                .buttons(vec!["取消".into(), "删除".into()])
+            prpr::ui::Dialog::simple(format!("Delete the {} selected replays? Important replays are kept, and score history is unaffected.", paths.len()))
+                .buttons(vec!["Cancel".into(), "Delete".into()])
                 .listener(move |_, pos| {
                     if pos == 1 {
                         for p in &paths {
@@ -409,10 +409,10 @@ impl ReplayManager {
                 let replay = replay::load(&item.path)?;
                 if let Some(url) = replay.chart_file {
                     let url: reqwest::Url = url.parse()?;
-                    anyhow::ensure!(matches!(url.scheme(), "http" | "https"), "录制版本下载地址无效");
+                    anyhow::ensure!(matches!(url.scheme(), "http" | "https"), "Invalid recorded-version download URL");
                     self.archive = Some(crate::deeplink::start_deeplink_download(crate::deeplink::DeepLinkTarget { url, official: false })?);
                 } else {
-                    show_message("此回放没有记录可下载的历史版本地址").warn();
+                    show_message("This replay has no recorded URL for a downloadable historic version").warn();
                 }
                 return Ok(true);
             }
@@ -427,8 +427,8 @@ impl ReplayManager {
             if self.buttons[9].touch(touch, t) {
                 let path = item.path.clone();
                 // Use the existing confirmation dialog; delete only this tape.
-                prpr::ui::Dialog::simple("删除此回放文件？成绩历史将保留。")
-                    .buttons(vec!["取消".into(), "删除".into()])
+                prpr::ui::Dialog::simple("Delete this replay file? Score history is kept.")
+                    .buttons(vec!["Cancel".into(), "Delete".into()])
                     .listener(move |_, pos| {
                         if pos == 1 {
                             if let Err(err) = library::delete(&path) {
@@ -455,7 +455,7 @@ impl ReplayManager {
                         .as_ref()
                         .is_some_and(|s| s.trim_end_matches('/') != crate::client::api_url().trim_end_matches('/'))
                     {
-                        show_message("请先在设置中切换到回放所属的谱面服务器").warn();
+                        show_message("Switch to the replay's chart server in Settings first").warn();
                     } else {
                         self.download_task = Some(Box::pin(async move {
                             let chart = crate::client::Ptr::<crate::client::Chart>::new(id).fetch().await?;
@@ -470,7 +470,7 @@ impl ReplayManager {
                         }));
                     }
                 } else {
-                    show_message("这是本地谱面回放，请导入对应谱面后关联").warn();
+                    show_message("This is a local-chart replay; import the matching chart, then link it").warn();
                 }
                 return Ok(true);
             }
@@ -518,7 +518,7 @@ impl ReplayManager {
 }
 impl Page for ReplayManager {
     fn label(&self) -> Cow<'static, str> {
-        "回放文件".into()
+        "Replay files".into()
     }
     fn enter(&mut self, _: &mut SharedState) -> Result<()> {
         self.reenter();

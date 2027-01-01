@@ -103,17 +103,17 @@ impl Canvas {
     fn plot(&mut self, s: &Series, x: u32, y: u32, w: u32, h: u32) {
         self.card(x, y, w, h);
         self.text(&s.title, x + 30, y + 20, 28., w - 60, 1, ACCENT);
-        let note = format!("绘图 {} 点 / 原始 {} 点", s.points.len(), s.observed);
+        let note = format!("Plotted {} points / raw {} points", s.points.len(), s.observed);
         self.text(&note, x + 20, y + 54, 18., w - 40, 1, MUTED);
         if s.points.is_empty() {
-            self.text("数据不足或此项目不适用", x + 100, y + h / 2, 23., w - 130, 2, MUTED);
+            self.text("Not enough data, or not applicable", x + 100, y + h / 2, 23., w - 130, 2, MUTED);
             return;
         }
         let minx = s.points.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min);
         let maxx = s.points.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max).max(minx + 0.001);
         let mut miny = s.points.iter().map(|p| p[1]).fold(0., f64::min);
         let mut maxy = s.points.iter().map(|p| p[1]).fold(0., f64::max).max(miny + 0.001);
-        if s.y_label == "偏差 / ms" {
+        if s.y_label == "Error / ms" {
             let span = miny.abs().max(maxy.abs()).max(5.);
             miny = -span;
             maxy = span;
@@ -150,15 +150,15 @@ impl Canvas {
 
 pub fn badge(status: &str) -> (&'static str, [u8; 3]) {
     match status {
-        "clear" => ("正常", [22, 163, 74]),
-        "cheat" => ("存在作弊", [229, 72, 77]),
-        "review" => ("存疑", [251, 191, 36]),
-        "conflict" => ("数据异常", [107, 117, 146]),
-        _ => ("数据不足", [107, 117, 146]),
+        "clear" => ("Normal", [22, 163, 74]),
+        "cheat" => ("Cheating", [229, 72, 77]),
+        "review" => ("Review", [251, 191, 36]),
+        "conflict" => ("Anomaly", [107, 117, 146]),
+        _ => ("Limited", [107, 117, 146]),
     }
 }
 pub fn render(data: &Dataset, result: &Value, analyzer: &Analyzer, control: &Control) -> Result<RgbaImage> {
-    let font = FontArc::try_from_slice(include_bytes!("../../../../assets/harmonyos.ttf")).map_err(|_| anyhow::anyhow!("报告字体无效"))?;
+    let font = FontArc::try_from_slice(include_bytes!("../../../../assets/harmonyos.ttf")).map_err(|_| anyhow::anyhow!("Invalid report font"))?;
     let status = result["status"].as_str().unwrap_or("limited");
     let (label, badge_color) = badge(status);
     let (start, end) = match status {
@@ -178,42 +178,42 @@ pub fn render(data: &Dataset, result: &Value, analyzer: &Analyzer, control: &Con
         }),
         font,
     };
-    c.text("PRCA 作弊分析", 48, 45, 51., 1030, 1, ACCENT);
+    c.text("PRCA cheat analysis", 48, 45, 51., 1030, 1, ACCENT);
     c.rounded(1160, 48, 232, 70, 35, badge_color);
     let text_width = label.chars().count() as u32 * 34;
     c.text(label, 1160 + (232 - text_width) / 2, 62, 34., 220, 1, [255, 255, 255]);
     let mut y = 132;
     let meta = &data.payload["metadata"];
-    y += c.text(meta["name"].as_str().filter(|s| !s.is_empty()).unwrap_or("未记录谱面名称"), 50, y, 30., 1338, 2, INK) + 12;
-    let speed = meta["speed"].as_f64().map(|v| format!("{v:.2}×")).unwrap_or("未记录".into());
+    y += c.text(meta["name"].as_str().filter(|s| !s.is_empty()).unwrap_or("Chart name not recorded"), 50, y, 30., 1338, 2, INK) + 12;
+    let speed = meta["speed"].as_f64().map(|v| format!("{v:.2}×")).unwrap_or("Not recorded".into());
     let score = data
         .replay
         .meta
         .result
         .as_ref()
         .map(|r| format!("{:07}", r.score))
-        .unwrap_or("未记录".into());
+        .unwrap_or("Not recorded".into());
     let accuracy = data
         .replay
         .meta
         .result
         .as_ref()
         .map(|r| format!("{:.3}%", r.accuracy * 100.))
-        .unwrap_or("未记录".into());
+        .unwrap_or("Not recorded".into());
     let combo = data
         .replay
         .meta
         .result
         .as_ref()
         .map(|r| r.max_combo.to_string())
-        .unwrap_or("未记录".into());
+        .unwrap_or("Not recorded".into());
     let chips = [
-        ("玩家", meta["player"].as_str().unwrap_or("未记录").to_owned()),
-        ("谱面等级", meta["level"].as_str().unwrap_or("未记录").to_owned()),
-        ("录制速度", speed),
-        ("分数", score),
-        ("准度", accuracy),
-        ("最大连击", combo),
+        ("Player", meta["player"].as_str().unwrap_or("Not recorded").to_owned()),
+        ("Chart level", meta["level"].as_str().unwrap_or("Not recorded").to_owned()),
+        ("Recording speed", speed),
+        ("Score", score),
+        ("Accuracy", accuracy),
+        ("Max combo", combo),
     ];
     for (i, (name, value)) in chips.iter().enumerate() {
         let x = 48 + (i % 3) as u32 * 456;
@@ -225,7 +225,7 @@ pub fn render(data: &Dataset, result: &Value, analyzer: &Analyzer, control: &Con
     y += 194;
     if let Some(record) = &data.replay.meta.result {
         c.card(48, y, 1344, 248);
-        c.text("判定统计", 78, y + 20, 29., 1200, 1, ACCENT);
+        c.text("Judgement stats", 78, y + 20, 29., 1200, 1, ACCENT);
         let maximum = record.counts.iter().copied().max().unwrap_or(1).max(1);
         for (i, (name, color)) in [
             ("PERFECT", [43, 85, 232]),
@@ -248,11 +248,11 @@ pub fn render(data: &Dataset, result: &Value, analyzer: &Analyzer, control: &Con
         y += 272;
     }
     c.card(48, y, 1344, 148);
-    c.text("判断说明", 78, y + 18, 28., 1200, 1, ACCENT);
-    c.text(result["summary"].as_str().unwrap_or("分析完成"), 78, y + 64, 25., 1280, 2, INK);
+    c.text("Verdict notes", 78, y + 18, 28., 1200, 1, ACCENT);
+    c.text(result["summary"].as_str().unwrap_or("Analysis complete"), 78, y + 64, 25., 1280, 2, INK);
     y += 174;
     let info = format!(
-        "有效计时组 {}    完整接触 {}    输入事件 {}    回放版本 {}",
+        "Valid timing groups {}    full contacts {}    input events {}    replay version {}",
         data.payload["compact"]["independent_timing_samples"],
         data.payload["coverage"]["complete_contacts"],
         data.payload["coverage"]["input_events"],
@@ -263,19 +263,19 @@ pub fn render(data: &Dataset, result: &Value, analyzer: &Analyzer, control: &Con
         let checks = &checks[..checks.len().min(6)];
         let height = 66 + checks.len() as u32 * 68;
         c.card(48, y, 1344, height);
-        c.text("检查覆盖", 78, y + 16, 28., 1280, 1, ACCENT);
+        c.text("Check coverage", 78, y + 16, 28., 1280, 1, ACCENT);
         for (i, check) in checks.iter().enumerate() {
             let row = y + 65 + i as u32 * 68;
             let (label, color) = match check["status"].as_str().unwrap_or("") {
-                "pass" => ("已检查", [22, 163, 74]),
-                "review" => ("需复核", [217, 119, 6]),
-                "observe" => ("已观测", ACCENT),
-                "not_applicable" => ("不适用", MUTED),
-                "insufficient" => ("样本少", MUTED),
-                "data" => ("需核对", MUTED),
-                _ => ("未启用", MUTED),
+                "pass" => ("Checked", [22, 163, 74]),
+                "review" => ("Needs review", [217, 119, 6]),
+                "observe" => ("Observed", ACCENT),
+                "not_applicable" => ("Not applicable", MUTED),
+                "insufficient" => ("Few samples", MUTED),
+                "data" => ("Needs confirmation", MUTED),
+                _ => ("Not enabled", MUTED),
             };
-            c.text(check["name"].as_str().unwrap_or("检查"), 78, row, 23., 300, 1, INK);
+            c.text(check["name"].as_str().unwrap_or("Check"), 78, row, 23., 300, 1, INK);
             c.text(label, 395, row, 23., 130, 1, color);
             let reason = check["reason"].as_str().unwrap_or("");
             c.text(reason, 540, row, 22., 790, 2, MUTED);
@@ -290,7 +290,7 @@ pub fn render(data: &Dataset, result: &Value, analyzer: &Analyzer, control: &Con
     }
     if graphs.is_empty() {
         c.card(48, y, 1344, 120);
-        c.text("回放没有足够的操作数据，无法生成有效曲线。", 78, y + 36, 26., 1260, 2, MUTED);
+        c.text("The replay doesn't have enough input data to draw a valid curve.", 78, y + 36, 26., 1260, 2, MUTED);
         y += 144;
     }
     let evidence = result["evidence"].as_array().unwrap();
@@ -298,13 +298,13 @@ pub fn render(data: &Dataset, result: &Value, analyzer: &Analyzer, control: &Con
         .iter()
         .map(|e| {
             (
-                format!("{:.2}–{:.2} 秒  {}", e["start"].as_f64().unwrap_or(0.), e["end"].as_f64().unwrap_or(0.), e["title"].as_str().unwrap_or("")),
+                format!("{:.2}–{:.2} s  {}", e["start"].as_f64().unwrap_or(0.), e["end"].as_f64().unwrap_or(0.), e["title"].as_str().unwrap_or("")),
                 e["detail"].as_str().unwrap_or("").to_owned(),
             )
         })
         .collect();
     if rows.is_empty() && status != "clear" {
-        rows.push(("数据说明".into(), result["summary"].as_str().unwrap_or("数据不足").into()));
+        rows.push(("Data notes".into(), result["summary"].as_str().unwrap_or("Limited").into()));
     }
     for (title, detail) in rows {
         control.check()?;
@@ -316,7 +316,7 @@ pub fn render(data: &Dataset, result: &Value, analyzer: &Analyzer, control: &Con
     let q = data
         .quality
         .iter()
-        .filter(|s| !s.contains("第三方认证"))
+        .filter(|s| !s.contains("trusted third party"))
         .take(6)
         .cloned()
         .collect::<Vec<_>>()
@@ -325,8 +325,8 @@ pub fn render(data: &Dataset, result: &Value, analyzer: &Analyzer, control: &Con
     y += quality_height + 40;
     c.rect(48, y, 1344, 1, [220, 226, 238]);
     y += 22;
-    y += c.text(&format!("PRCA {}    作者 Kenari_15", analyzer.version()), 54, y, 21., 1328, 1, MUTED) + 10;
-    y += c.text("正常表示可用项目未发现异常。存疑需要具体证据；数据不足与数据异常不等于作弊嫌疑。", 54, y, 20., 1328, 2, MUTED) + 25;
-    anyhow::ensure!(y < 8950, "报告超过布局上限，未保存截断图片");
+    y += c.text(&format!("PRCA {}    by Kenari_15", analyzer.version()), 54, y, 21., 1328, 1, MUTED) + 10;
+    y += c.text("Normal means no anomaly was found among the applicable checks. Suspicious needs concrete evidence; insufficient data and data anomalies do not imply cheating.", 54, y, 20., 1328, 2, MUTED) + 25;
+    anyhow::ensure!(y < 8950, "Report exceeds the layout limit; truncated image not saved");
     Ok(image::imageops::crop_imm(&c.image, 0, 0, 1440, y).to_image())
 }

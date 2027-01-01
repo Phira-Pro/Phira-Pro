@@ -60,7 +60,7 @@ final class RpenEditor {
     private boolean softwareMode;
     private boolean autoSwitched;
     private String bootStage = "";
-    private final Runnable timeout = () -> failBoot("制谱器加载超时：" + bootStage);
+    private final Runnable timeout = () -> failBoot("Chart editor timed out: " + bootStage);
     private final Runnable blankCheck = this::checkBlank;
 
     RpenEditor(Activity activity, String address, boolean softwareRendering) {
@@ -120,11 +120,11 @@ final class RpenEditor {
                 // Classic syntax: this can still run when the module entry cannot parse.
                 view.evaluateJavascript("typeof structuredClone === 'function' && typeof CSSStyleSheet !== 'undefined' && typeof CSSStyleSheet.prototype.replaceSync === 'function'", supported -> {
                     if("false".equals(supported)&&url.equals(view.getUrl()))
-                        failBoot("当前 Android WebView 版本过旧，请更新 Android System WebView 或 Chrome 后重试。");
+                        failBoot("The Android WebView is too old. Update Android System WebView or Chrome and try again.");
                 });
             }
-            @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError error){if(request.isForMainFrame())failBoot("无法连接本机制谱器服务（" + error.getErrorCode() + "）");}
-            @Override public void onReceivedHttpError(WebView view,WebResourceRequest request,android.webkit.WebResourceResponse response){if(request.isForMainFrame())failBoot("无法载入制谱器页面（HTTP " + response.getStatusCode() + "）");}
+            @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError error){if(request.isForMainFrame())failBoot("Couldn't connect to the local chart editor service (" + error.getErrorCode() + ")");}
+            @Override public void onReceivedHttpError(WebView view,WebResourceRequest request,android.webkit.WebResourceResponse response){if(request.isForMainFrame())failBoot("Couldn't load the chart editor page (HTTP " + response.getStatusCode() + ")");}
             @Override public boolean shouldOverrideUrlLoading(WebView view,String url){return !url.startsWith(origin);}
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){return !request.getUrl().toString().startsWith(origin);}
         });
@@ -153,9 +153,9 @@ final class RpenEditor {
         loading=new LinearLayout(activity);loading.setOrientation(LinearLayout.VERTICAL);loading.setGravity(Gravity.CENTER);loading.setPadding(24,16,24,16);loading.setBackgroundColor(Color.rgb(23,29,38));
         loadingText=new TextView(activity);loadingText.setTextColor(Color.WHITE);loadingText.setTextSize(16);loadingText.setGravity(Gravity.CENTER);loading.addView(loadingText);
         LinearLayout actions=new LinearLayout(activity);actions.setGravity(Gravity.CENTER);loading.addView(actions);
-        Button back=new Button(activity);back.setAllCaps(false);back.setText("返回 Pro");back.setOnClickListener(v->requestBootExit());actions.addView(back);
-        retry=new Button(activity);retry.setText("重新加载");retry.setOnClickListener(v->load(false));actions.addView(retry);
-        safe=new Button(activity);safe.setText("兼容模式重试");safe.setOnClickListener(v->load(true));actions.addView(safe);
+        Button back=new Button(activity);back.setAllCaps(false);back.setText("Back to Pro");back.setOnClickListener(v->requestBootExit());actions.addView(back);
+        retry=new Button(activity);retry.setText("Reload");retry.setOnClickListener(v->load(false));actions.addView(retry);
+        safe=new Button(activity);safe.setText("Retry in compatibility mode");safe.setOnClickListener(v->load(true));actions.addView(safe);
         root.addView(loading,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
         // 右上角的小开关：出黑屏时点一下立刻在硬件/软件渲染之间切换，不需要退出编辑器。
         modeButton=new TextView(activity);
@@ -180,7 +180,7 @@ final class RpenEditor {
         web.invalidate();
         modeButton.setText(software?"SW":"HW");
         Log.i(TAG, "render mode -> " + (software?"software":"hardware"));
-        String message=autoSwitched?"检测到编辑器黑屏，已切换软件渲染":(software?"编辑器已切换到软件渲染":"编辑器已切换到硬件渲染");
+        String message=autoSwitched?"Detected a black screen in the editor; switched to software rendering":(software?"Editor switched to software rendering":"Editor switched to hardware rendering");
         Toast.makeText(activity,message,Toast.LENGTH_SHORT).show();
         if(!software)scheduleBlankCheck();
     }
@@ -234,7 +234,7 @@ final class RpenEditor {
         if(safeMode)url.appendQueryParameter("mods","off").appendQueryParameter("skin","default");
         web.loadUrl(url.build().toString());
     }
-    private void startBoot(){if(destroyed)return;handler.removeCallbacks(blankCheck);booting=true;bootStage="正在载入制谱器页面";loading.setVisibility(View.VISIBLE);loadingText.setText(bootStage);retry.setVisibility(View.GONE);safe.setVisibility(View.GONE);handler.removeCallbacks(timeout);handler.postDelayed(timeout,50000);}
+    private void startBoot(){if(destroyed)return;handler.removeCallbacks(blankCheck);booting=true;bootStage="Loading chart editor page";loading.setVisibility(View.VISIBLE);loadingText.setText(bootStage);retry.setVisibility(View.GONE);safe.setVisibility(View.GONE);handler.removeCallbacks(timeout);handler.postDelayed(timeout,50000);}
     private void failBoot(String message){if(destroyed||!booting)return;handler.removeCallbacks(timeout);loadingText.setText(message);retry.setVisibility(View.VISIBLE);safe.setVisibility(View.VISIBLE);}
     private void requestBootExit(){if(!destroyed&&booting)bootExit.set(true);}
     boolean takeBootExit(){return bootExit.getAndSet(false);}

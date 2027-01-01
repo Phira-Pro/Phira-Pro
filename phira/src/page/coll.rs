@@ -130,9 +130,9 @@ impl CollectionPage {
         self.pending_charts.clear();
         self.choose = None;
         self.reload()?;
-        show_message("曲包已创建").ok();
+        show_message("Collection created").ok();
         if !self.import_warnings.is_empty() {
-            Dialog::plain("警告", std::mem::take(&mut self.import_warnings).join("\n")).show();
+            Dialog::plain("Warning", std::mem::take(&mut self.import_warnings).join("\n")).show();
         }
         Ok(())
     }
@@ -140,9 +140,9 @@ impl CollectionPage {
 impl Page for CollectionPage {
     fn label(&self) -> Cow<'static, str> {
         if self.editing.is_some() {
-            "编辑曲包曲目".into()
+            "Edit collection charts".into()
         } else if self.choose.is_some() {
-            "选择曲包谱面".into()
+            "Choose collection charts".into()
         } else {
             tl!("label")
         }
@@ -176,18 +176,18 @@ impl Page for CollectionPage {
             if self.create.touch(touch, s.t) {
                 self.pending_charts = songpacks::paths_for_refs(view.multi_select.as_ref().unwrap())?;
                 if self.pending_charts.is_empty() {
-                    show_message("请先选择谱面").warn();
+                    show_message("Choose a chart first").warn();
                 } else if let Some(id) = self.editing {
                     match songpacks::set_charts(id, self.pending_charts.clone()) {
                         Ok(()) => {
                             self.cancel_selection();
                             self.reload()?;
-                            show_message("曲包曲目已保存，谱面文件保持不变").ok();
+                            show_message("Collection charts saved; chart files are unchanged").ok();
                         }
                         Err(err) => show_error(err),
                     }
                 } else {
-                    request_input("songpack_name", InputBox::new().default_text("新曲包"));
+                    request_input("songpack_name", InputBox::new().default_text("New collection"));
                 }
                 return Ok(true);
             }
@@ -203,8 +203,8 @@ impl Page for CollectionPage {
         }
         if self.plus.touch(touch) {
             let action = self.action.clone();
-            Dialog::plain("添加曲包", "从设备导入 ZIP，或选择本地谱面组成曲包")
-                .buttons(vec!["取消".into(), "导入 ZIP".into(), "选择谱面".into()])
+            Dialog::plain("Add collection", "Import a ZIP from your device, or pick local charts to build a collection")
+                .buttons(vec!["Cancel".into(), "Import ZIP".into(), "Choose charts".into()])
                 .listener(move |_, index| {
                     if index > 0 {
                         action.store(index as u8, Ordering::Relaxed);
@@ -253,7 +253,7 @@ impl Page for CollectionPage {
         if prpr::scene::INPUT_CANCELLED.lock().unwrap().take_if(|id| id == "songpack_name").is_some() {
             self.pending_charts.clear();
             if !self.import_warnings.is_empty() {
-                Dialog::plain("警告", std::mem::take(&mut self.import_warnings).join("\n")).show();
+                Dialog::plain("Warning", std::mem::take(&mut self.import_warnings).join("\n")).show();
             }
         }
         if prpr::scene::INPUT_CANCELLED
@@ -306,7 +306,7 @@ impl Page for CollectionPage {
                     match songpacks::rename(id, text) {
                         Ok(()) => {
                             self.reload()?;
-                            show_message("曲包名称已更新").ok();
+                            show_message("Collection name updated").ok();
                         }
                         Err(err) => show_error(err),
                     }
@@ -352,13 +352,13 @@ impl Page for CollectionPage {
             if let Some(view) = &mut self.choose {
                 view.render(ui, Rect::new(-0.95, -top + 0.18, 1.9, top * 2. - 0.37), t);
                 self.cancel
-                    .render_text(ui, Rect::new(0.35, top - 0.14, 0.26, 0.09), t, "取消", 0.45, false);
+                    .render_text(ui, Rect::new(0.35, top - 0.14, 0.26, 0.09), t, "Cancel", 0.45, false);
                 let n = view.multi_select.as_ref().map_or(0, Vec::len);
                 self.create.render_text(
                     ui,
                     Rect::new(0.64, top - 0.14, 0.31, 0.09),
                     t,
-                    format!("{} ({n})", if self.editing.is_some() { "保存曲目" } else { "创建曲包" }),
+                    format!("{} ({n})", if self.editing.is_some() { "Save charts" } else { "Create collection" }),
                     0.45,
                     false,
                 );
@@ -385,9 +385,9 @@ impl Page for CollectionPage {
                             .max_width(r.w - 0.05)
                             .draw_using(&prpr::core::BOLD_FONT);
                         ui.text(if card.pack.id.is_nil() {
-                            "官方合集".into()
+                            "Official collections".into()
                         } else {
-                            format!("{} 首谱面", card.pack.charts.len())
+                            format!("{} charts", card.pack.charts.len())
                         })
                         .pos(r.x + 0.025, r.bottom() - 0.03)
                         .anchor(0., 1.)
@@ -408,9 +408,9 @@ impl Page for CollectionPage {
     }
     fn render_top(&mut self, ui: &mut Ui, s: &mut SharedState) -> Result<()> {
         if self.import_task.is_some() {
-            ui.full_loading("正在导入曲包", s.t);
+            ui.full_loading("Importing collection", s.t);
         } else if self.export_busy() {
-            ui.full_loading("正在导出曲包", s.t);
+            ui.full_loading("Exporting collection", s.t);
         }
         Ok(())
     }

@@ -16,11 +16,11 @@ pub enum RenderStage {
 impl RenderStage {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Opening => "开场",
-            Self::Entering => "游玩入场",
-            Self::Playing => "谱面播放",
-            Self::Exiting => "游玩退场",
-            Self::Ending => "结算",
+            Self::Opening => "Opening",
+            Self::Entering => "Gameplay intro",
+            Self::Playing => "Chart playback",
+            Self::Exiting => "Gameplay outro",
+            Self::Ending => "Ending",
         }
     }
 }
@@ -60,7 +60,7 @@ pub struct RenderTimeline {
 impl RenderTimeline {
     pub fn new(options: &PresentationOptions, fps: u32, start: f64, duration: f64) -> Result<Self> {
         options.validate()?;
-        ensure!(fps > 0 && start.is_finite() && start >= 0. && duration.is_finite() && duration > 0., "视频时间轴参数无效");
+        ensure!(fps > 0 && start.is_finite() && start >= 0. && duration.is_finite() && duration > 0., "Invalid video timeline parameters");
         let mut timeline = Self {
             segments: vec![],
             fps,

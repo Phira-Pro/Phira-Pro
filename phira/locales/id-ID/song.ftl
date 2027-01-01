@@ -11,11 +11,11 @@ dl-status-chart = Chart sedang didownload...
 dl-status-extract = Mengekstrak...
 dl-status-illustration = Illustrasi sedang didownload...
 dl-status-assets = Aset sedang didownload...
-dl-status-saving = Saving...
+dl-status-saving = Menyimpan...
 dl-failed = Download gagal
 dl-success = Download selesai
 
-guest = Guest
+guest = Tamu
 
 warn-unrated = PRPR[TIDAK BERPERINGKAT]
 failed-to-play = Gagal memulai Mode Online
@@ -24,13 +24,13 @@ play-switch-to-offline = Beralih ke Mode Offline
 switched-to-offline = Telah beralih ke Mode Offline
 
 delete = Hapus
-rate = Rate
+rate = Beri nilai
 exercise = Latihan
 offset = Penyesuaian offset
 
-edit-cancel = Cancel
-edit-save = Save
-edit-saving = Saving...
+edit-cancel = Batal
+edit-save = Simpan
+edit-saving = Menyimpan...
 edit-load-file-failed = Gagal memuat file eksternal
 edit-save-failed = Save gagal
 edit-saved = Save selesai
@@ -38,8 +38,8 @@ edit-preview-invalid = Preview diluar batas.
 edit-tags = Edit tags
 edit-downloaded = Anda tidak dapat mengedit chart yang diunduh
 
-edit-upload = Upload
-edit-update = Update
+edit-upload = Unggah
+edit-update = Perbarui
 
 upload-login-first = Mohon log in terlebih dahulu.
 upload-builtin = Chart bawaan tidak bisa diupload.
@@ -56,30 +56,30 @@ upload-chart-failed = Gagal mengupload chart
 upload-success = Upload sukses, mohon tunggu untuk direview!
 upload-failed = Upload gagal
 
-ldb = Leaderboard
+ldb = Papan peringkat
 ldb-load-failed = Gagal memuat leaderboard
 ldb-no-rank = Nihil
 ldb-score = Skor
-ldb-std = Purity
+ldb-std = Kemurnian
 
 info-name = Nama
-info-composer = Composer
-info-charter = Charter
+info-composer = Komposer
+info-charter = Pembuat Chart
 info-difficulty = Kesulitan
 info-desc = Deskripsi
 info-rating = Rating
-info-type = Type
-info-tags = Tags
+info-type = Jenis
+info-tags = Tag
 
-reviewed = Reviewed
-unreviewed = Unreviewed
+reviewed = Sudah ditinjau
+unreviewed = Belum ditinjau
 
-review-approve = Approve
-review-deny = Deny
+review-approve = Setujui
+review-deny = Tolak
 review-del = Hapus online
-review-approved = Approved
-review-passed = Passed
-review-denied = Denied
+review-approved = Disetujui
+review-passed = Lulus, Chart telah ditinjau
+review-denied = Ditolak
 review-deleted = Dihapus
 review-action-failed = Gagal melakukan tindakan peninjauan
 review-doing = Melaksanakan tindakan
@@ -88,7 +88,7 @@ review-edit-tags = Edit tags
 review-edit-tags-failed = Gagal mengedit tags
 review-edit-tags-done = Tags diperbarui
 
-mods = Mods
+mods = Mod
 mods-autoplay = Autoplay
 mods-autoplay-sub = Mengaktifkan ini ada mengentikan ada mengupload skor. (karena autoplay bukan skor kalian.)
 mods-flip-x = Flip X
@@ -111,18 +111,18 @@ need-update-content = Beatmap ini telah diperbarui. Anda harus menyinkronkan ver
 
 request-failed = Request gagal
 
-stabilize = Stabilize
+stabilize = Stabilkan
 stabilize-warn = Pengguna normal hanya dapat meminta untuk menstabilkan beatmap sekali per 3 hari. Jika Anda memiliki beatmap yang distabilkan, intervalnya dikurangi menjadi 1 hari.
 stabilize-requested = Permintaan stabilize terkirim
 stabilize-failed = Stabilize gagal
 stabilize-approve = Approve special
 stabilize-approve-ranked = Approve stable
 stabilize-comment = Stable comment
-stabilize-commented = Commented
+stabilize-commented = Komentar terkirim
 stabilize-deny = Deny stable
-stabilize-approved = Approved
+stabilize-approved = Disetujui
 stabilize-approved-passed = Approved, beatmap telah stabil
-stabilize-denied = Denied
+stabilize-denied = Ditolak
 stabilize-denied-passed = Denied, beatmap ditolak
 mods-no-combo-score = Tanpa skor kombo
 mods-no-combo-score-sub = Kombo maks tidak dihitung (skor = akurasi × 1000000). *Tidak bisa mengunggah skor dengan mod ini*
@@ -134,8 +134,8 @@ ldb-local-no-hit = Klik tidak mengenai salah satu dari { $count } baris lokal
 
 flash-autoplay-unrated = Autoplay aktif: hasil ini tidak akan diunggah dan pengaturan penilaian dikembalikan ke bawaan
 
-mods-perfect-sound = Perfect-time sounds
-mods-perfect-sound-sub = Play cues at the chart's zero-error time for rhythm practice. Scores cannot be uploaded.
+mods-perfect-sound = Suara waktu Perfect
+mods-perfect-sound-sub = Putar isyarat pada waktu nol-error Chart untuk latihan ritme. Skor tidak dapat diunggah.
 
 ## Leaderboard sources and server-specific ranks
 ldb-refresh = Muat ulang
@@ -159,3 +159,46 @@ ldb-mixed-hint = Skor terbaik tiap pemain · tanpa peringkat gabungan
 ldb-pro-hint = 20 teratas Pro · peringkat hanya di Pro
 ldb-sign-in-hint = Masuk untuk melihat papan Pro
 ldb-empty = Belum ada skor
+
+unlock = Putar animasi buka kunci
+edit-overwrite = Timpa
+edit-overwrite-confirm = Yakin ingin menimpa Chart saat ini dengan Chart baru? Jika ya, tekan "Perbarui" untuk menerbitkan perubahan.
+edit-overwrite-success = Berhasil ditimpa.
+edit-overwrite-failed = Gagal menimpa.
+warn = Peringatan
+cancel-not-saved = Chart belum disimpan. Yakin ingin keluar sekarang?
+upload-not-saved = Chart belum disimpan. Yakin ingin menyimpannya sekarang?
+upload-confirm-clear-ldb = Karena Chart berbeda dari Chart di server, papan peringkat akan direset setelah unggah. Yakin ingin melanjutkan?
+info-collaborators = Kolaborator
+collab-autocomplete-title = Lengkapi kolaborator
+collab-autocomplete-content = Kolaborator tanpa ID pengguna terdeteksi: { $mentions }. Lengkapi otomatis?
+collab-autocomplete-failed = Gagal menyelesaikan "@{ $name }": pengguna tidak ditemukan atau ambigu.
+collab-autocomplete-done = Kolaborator telah dilengkapi.
+review-approve-confirm = Setujui Chart ini? Tindakan ini tidak dapat dibatalkan.
+mods-fade-in = Fade-In
+mods-fade-in-sub = Note muncul perlahan saat mendekati garis penilaian.
+mods-nightcore = Nightcore
+mods-nightcore-sub = Memainkan Chart dengan kecepatan lebih tinggi
+mods-rainbow = Pelangi
+mods-rainbow-sub = Membuat permainan Anda sedikit lebih berwarna
+mods-instant-death-ap = Kematian Instan (AP)
+mods-instant-death-ap-sub = Gagal pada penilaian apa pun di bawah Perfect.
+mods-instant-death-fc = Kematian Instan (FC)
+mods-instant-death-fc-sub = Gagal jika kombo terputus.
+mods-no-shader = Tanpa Shader
+mods-no-shader-sub = Menonaktifkan efek shader. *ANDA TIDAK DAPAT MENGUNGGAH SKOR DENGAN MOD INI AKTIF*
+mods-strict-global-on = Penilaian ketat global sudah aktif; sakelar ini tidak menonaktifkannya maupun menerapkannya dua kali.
+mods-milthm = Penilaian Milthm
+mods-milthm-sub = Kepala setiap Hold harus diketuk, lalu Hold yang aktif ditahan dengan satu sentuhan di mana saja. Skor hanya tersimpan secara lokal.
+rate-pro-score-required = Mainkan dan kirim skor Phira Pro untuk Chart ini sebelum memberi rating.
+stabilize-approve-confirm = Setujui stabilisasi untuk Chart ini? Tindakan ini tidak dapat dibatalkan.
+fav-added = Ditambahkan ke favorit (tekan lama untuk mengelola)
+still-loading = Masih memuat...
+export = Ekspor
+exporting = Mengekspor...
+mods-note-behavior = Perilaku note
+mods-note-behavior-sub = Bergiliran antara Original, Tap, Drag, dan Flick. Semua note dikonversi; hasil tetap tersedia, tetapi permainan tidak diperingkatkan
+mods-note-original = Original
+pass-rate-edit = Catat tingkat kelulusan segmen
+pass-rate-export = Ekspor berkas PassRate
+pass-rate-no-layout = Simpan tata letak segmen Chart terlebih dahulu

@@ -185,7 +185,7 @@ impl Scene for RecordDetailScene {
                 self.replay_task = None;
                 match res {
                     Ok(scene) => self.next = Some(NextScene::Overlay(Box::new(scene))),
-                    Err(err) => show_error(err.context("打开回放失败")),
+                    Err(err) => show_error(err.context("Failed to open replay")),
                 }
             }
         }
@@ -207,17 +207,17 @@ impl Scene for RecordDetailScene {
 
         if self.record.replay_result_unknown {
             ui.text(&self.record.name).pos(-0.9, -top + 0.15).size(0.8).max_width(1.8).draw();
-            ui.text("旧回放未记录原始成绩；可播放录制事件，成绩数据保持未记录。")
+            ui.text("Old replay has no original score; recorded events still play, but the score stays unrecorded.")
                 .pos(-0.9, -top + 0.3)
                 .size(0.5)
                 .max_width(1.8)
                 .draw();
             self.btn_back
-                .render_text(ui, Rect::new(-0.9, top - 0.16, 0.24, 0.09), t, "返回", 0.45, false);
+                .render_text(ui, Rect::new(-0.9, top - 0.16, 0.24, 0.09), t, "Back", 0.45, false);
             self.btn_replay
-                .render_text(ui, Rect::new(-0.62, top - 0.16, 0.3, 0.09), t, "播放回放", 0.45, false);
+                .render_text(ui, Rect::new(-0.62, top - 0.16, 0.3, 0.09), t, "Play replay", 0.45, false);
             self.btn_export
-                .render_text(ui, Rect::new(-0.29, top - 0.16, 0.3, 0.09), t, "导出回放", 0.45, false);
+                .render_text(ui, Rect::new(-0.29, top - 0.16, 0.3, 0.09), t, "Export replay", 0.45, false);
             if self.replay_task.is_some() {
                 ui.full_loading_simple(t);
             }
@@ -515,7 +515,7 @@ impl Scene for RecordDetailScene {
                     .draw_using(&BOLD_FONT);
             });
             r.x -= r.w + 0.02;
-            let manage_label = "导入 / 管理回放";
+            let manage_label = "Import / manage replays";
             let manage_width = ui.text(manage_label).size(0.4).measure_using(&BOLD_FONT).w;
             let manage_size = 0.4 * ((r.w - 0.025) / manage_width).min(1.);
             self.btn_open.render_shadow(ui, r, t, |ui, path| {
@@ -541,7 +541,7 @@ impl Scene for RecordDetailScene {
             });
             if self.replay_path.is_some() {
                 self.btn_export
-                    .render_text(ui, Rect::new(-0.96, top - 0.11, 0.24, 0.075), t, "导出回放", 0.4, false);
+                    .render_text(ui, Rect::new(-0.96, top - 0.11, 0.24, 0.075), t, "Export replay", 0.4, false);
             }
         });
 

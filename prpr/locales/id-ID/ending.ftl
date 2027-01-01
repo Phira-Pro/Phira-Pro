@@ -14,3 +14,5 @@ still-uploading = Sedang di unggah
 
 apply-offset = Terapkan offset
 offset-applied = Offset yang disarankan diterapkan
+
+play-settings = Pengaturan permainan

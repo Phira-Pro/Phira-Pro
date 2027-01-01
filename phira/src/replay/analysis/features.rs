@@ -306,38 +306,38 @@ pub fn extract(replay: Arc<Replay>, mut bound: Bound, control: &Control) -> Resu
     let input = inputs(&replay, control)?;
     let mut quality = vec![
         bound.status.clone(),
-        format!("音乐校验：{}", bound.audio),
-        "本地回放元数据与输入来源未经可信第三方认证".into(),
+        format!("Music check: {}", bound.audio),
+        "Local replay metadata and input source are not backed by a trusted third party".into(),
     ];
     if replay.capture.is_none() {
-        quality.push("旧回放触点仅有帧时间：时长与轨迹为粗粒度观察，多指同步检测停用".into());
+        quality.push("Old replay touches only have frame times: durations and paths are coarse, so multi-finger sync detection is disabled".into());
     } else {
-        quality.push("触摸使用后端实测时间（如有）；鼠标/键盘为输入订阅时刻，不能视为硬件时间".into());
+        quality.push("Touches use backend-measured time (if any); mouse/keyboard use the input subscription time, which is not hardware time".into());
     }
     if replay.repaired_order {
-        quality.push("原文件事件乱序，兼容层已排序；原始顺序相关推断停用".into());
+        quality.push("The original file's events were out of order, so the compatibility layer sorted them; inferences based on the original order are disabled".into());
     }
     if !replay.has_diffs {
-        quality.push("未记录真实有符号误差；计时异常检测停用".into());
+        quality.push("No true signed error was recorded; timing anomaly detection is disabled".into());
     }
     if replay.settings.is_none() {
-        quality.push("录制判定配置缺失；不能进行规则一致性认定".into());
+        quality.push("Recording judgement config is missing; rule consistency cannot be verified".into());
     }
     if replay.gameplay.as_ref().is_some_and(|g| g.use_keyboard) {
-        quality.push("启用了键盘玩法；不能以触点缺失推断无输入命中".into());
+        quality.push("Keyboard gameplay was enabled; missing touches cannot be read as no input hits".into());
     }
     if input.incomplete > 0 || input.cancelled > 0 {
-        quality.push(format!("截尾/不完整接触 {} 个，取消 {} 个；不计入完整按压时长", input.incomplete, input.cancelled));
+        quality.push(format!("{} truncated/incomplete contacts, {} cancelled; excluded from full press durations", input.incomplete, input.cancelled));
     }
     let dropped = replay.capture.as_ref().map_or(0, |c| c.dropped);
     if dropped > 0 {
-        quality.push(format!("录制缓冲缺口 {dropped} 条；涉及的输入统计不能作为强证据"));
+        quality.push(format!("Recording buffer dropped {dropped} events; the affected input stats are not strong evidence"));
     }
     if input.backwards > 0 {
-        quality.push(format!("输入时间回退 {} 处；相关运动学仅供观察", input.backwards));
+        quality.push(format!("Input time went backwards {} times; the related kinematics are observational only", input.backwards));
     }
     if input.clock_mismatch > 0 {
-        quality.push(format!("后端时钟与消费锚点不相容 {} 条；已退回订阅时间，不宣称硬件时间精度", input.clock_mismatch));
+        quality.push(format!("{} events had backend clocks incompatible with the consumption anchor; fell back to subscription time and claim no hardware timing precision", input.clock_mismatch));
     }
     let mut timing = Vec::new();
     let mut tails = Vec::new();
@@ -407,7 +407,7 @@ pub fn extract(replay: Arc<Replay>, mut bound: Bound, control: &Control) -> Resu
         }
     }
     if bound.chart.is_none() {
-        quality.push("缺少可解析谱面，无法可靠区分 Tap/Hold 与合成 0 误差；命中误差图留空".into());
+        quality.push("No parseable chart, so Tap/Hold cannot be reliably separated from synthesised zero error; the hit-error graph is left empty".into());
     }
     let mut frame_dt = Vec::new();
     for w in replay.frames.windows(2) {
@@ -450,30 +450,30 @@ pub fn extract(replay: Arc<Replay>, mut bound: Bound, control: &Control) -> Resu
     }
     quality.push(
         if geometry_supported {
-            "落点图为同帧候选接触的最小横向余量；未声称精确输入归属或完整重判"
+            "The landing plot shows the minimum lateral margin of same-frame candidate contacts; it does not claim exact input attribution or a full re-judgement"
         } else {
             if input.primary == "keyboard" {
-                "键盘模式不适用触点落点与位移检查，已跳过"
+                "Keyboard mode does not use touch landing or displacement checks; skipped"
             } else {
-                "落点核对未启用：需要已校验谱面、完整配置及受支持机制"
+                "Landing check disabled: needs a verified chart, full config, and a supported mechanism"
             }
         }
         .into(),
     );
     let mut graphs = vec![
-        series("命中偏差：仅 Tap / Hold 头判", "谱面时间 / s", "偏差 / ms", &timing, true),
-        series("完整接触的按压时长", "谱面时间 / s", "时长 / ms", &input.durations, true),
-        series("触点/按键并发：接触生命周期", "谱面时间 / s", "活动接触数", &input.concurrency, false),
-        series("连续接触速度：不跨接触连接", "谱面时间 / s", "归一化坐标 / s", &input.speed, true),
-        series("落点候选：横向判定余量", "谱面时间 / s", "横向距离 / 接纳半宽", &geometry, true),
-        series("同帧触摸按下跨度：仅后端时间", "谱面时间 / s", "跨度 / ms", &input.synchronization, true),
+        series("Hit error: Tap / Hold head judgements only", "Chart time / s", "Error / ms", &timing, true),
+        series("Full-contact press duration", "Chart time / s", "Duration / ms", &input.durations, true),
+        series("Touch/key concurrency: contact lifecycle", "Chart time / s", "Active contacts", &input.concurrency, false),
+        series("Continuous contact speed: no links across contacts", "Chart time / s", "Normalised coord / s", &input.speed, true),
+        series("Landing candidates: lateral judgement margin", "Chart time / s", "Lateral distance / accept half-width", &geometry, true),
+        series("Same-frame touch press span: backend time only", "Chart time / s", "Span / ms", &input.synchronization, true),
     ];
     let h = stats::histogram(&values, -220., 220., 55);
-    let mut graph = series("命中误差分布：不含合成误差", "偏差 / ms", "样本数", &h, false);
+    let mut graph = series("Hit error distribution: no synthesised error", "Error / ms", "Samples", &h, false);
     graph.observed = values.len();
     graphs.push(graph);
     let dh = stats::histogram(&durations, 0., 500., 50);
-    let mut graph = series("按压时长分布：图示 0–500ms", "时长 / ms", "样本数", &dh, false);
+    let mut graph = series("Press duration distribution: shown 0–500 ms", "Duration / ms", "Samples", &dh, false);
     graph.observed = durations.len();
     graphs.push(graph);
     // Input vs chart counts are descriptive, with no frequency-based verdict.
@@ -493,21 +493,21 @@ pub fn extract(replay: Arc<Replay>, mut bound: Bound, control: &Control) -> Resu
         .enumerate()
         .map(|(i, v)| [(i as f64 + 0.5) * width, *v / width])
         .collect();
-    let mut graph = series("实际按下密度：非命中数", "谱面时间 / s", "按下 / s", &cps, false);
+    let mut graph = series("Actual press density: non-hits", "Chart time / s", "Presses / s", &cps, false);
     graph.observed = input.presses.len();
     graphs.push(graph);
-    let mut graph = series("谱面 Tap / Hold 头部密度", "谱面时间 / s", "音符 / s", &density, false);
+    let mut graph = series("Chart Tap / Hold head density", "Chart time / s", "Notes / s", &density, false);
     graph.observed = expected.len();
     graphs.push(graph);
     let spectrum = spectrum(&timing, control)?;
-    let mut graph = series("误差序列周期：按音符序号，不是硬件 Hz", "周期 / 音符", "归一化幅度", &spectrum, false);
+    let mut graph = series("Error sequence period: by note index, not hardware Hz", "Period / note", "Normalised amplitude", &spectrum, false);
     graph.observed = values.len();
     graphs.push(graph);
-    graphs.push(series("后端事件→输入订阅：不等于硬件延迟", "谱面时间 / s", "延迟 / ms", &input.subscription_delay, true));
-    graphs.push(series("输入订阅→录制消费锚点", "谱面时间 / s", "延迟 / ms", &input.consumption_delay, true));
+    graphs.push(series("Backend event → input subscription: not hardware latency", "Chart time / s", "Latency / ms", &input.subscription_delay, true));
+    graphs.push(series("Input subscription → recording consumption anchor", "Chart time / s", "Latency / ms", &input.consumption_delay, true));
     // Display separate lifetimes; never join two fingers into a trajectory.
     for (i, trace) in input.traces.iter().take(1).enumerate() {
-        graphs.push(series(&format!("代表性实测接触轨迹 {}", i + 1), "横向归一化坐标", "纵向归一化坐标", trace, false));
+        graphs.push(series(&format!("Representative measured contact path {}", i + 1), "Lateral normalised coord", "Longitudinal normalised coord", trace, false));
     }
     let precise_fraction = if input.primary_events > 0 {
         input.primary_precise as f64 / input.primary_events as f64

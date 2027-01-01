@@ -355,7 +355,7 @@ impl Store {
                     }
                 }
                 Ok(
-                    json!({"native":true,"root":"应用内编辑器目录","persistent":true,"usage":usage,"free":null,"blobs":blobs,"projects":self.list("projects",false)?.len(),"trash":self.list("projects",true)?.len(),"warnings":[]}),
+                    json!({"native":true,"root":"In-app editor folder","persistent":true,"usage":usage,"free":null,"blobs":blobs,"projects":self.list("projects",false)?.len(),"trash":self.list("projects",true)?.len(),"warnings":[]}),
                 )
             }
             "restore" | "purge" => {

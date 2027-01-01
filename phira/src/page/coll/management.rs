@@ -33,7 +33,7 @@ impl CollectionPage {
                 None => Some(Export::Preparing(name, task)),
                 Some(Ok(archive)) => request_export(name).then_some(Export::Choosing(archive)),
                 Some(Err(err)) => {
-                    show_error(err.context("无法打包曲包"));
+                    show_error(err.context("Couldn't package collection"));
                     None
                 }
             },
@@ -43,7 +43,7 @@ impl CollectionPage {
                     tokio::task::spawn_blocking(move || write_export(archive, config)).await?
                 }))),
                 Some(Err(err)) => {
-                    show_error(anyhow::Error::new(err).context("无法创建导出文件"));
+                    show_error(anyhow::Error::new(err).context("Couldn't create the export file"));
                     None
                 }
             },
@@ -54,7 +54,7 @@ impl CollectionPage {
                     None
                 }
                 Some(Err(err)) => {
-                    show_error(err.context("导出曲包失败"));
+                    show_error(err.context("Failed to export collection"));
                     None
                 }
             },
@@ -78,8 +78,8 @@ impl CollectionPage {
         self.scroll.x_scroller.suspend(rt);
         self.managing = Some(pack.clone());
         let action = self.action.clone();
-        Dialog::plain("管理曲包", format!("{}\n编辑曲目只调整分组。删除曲包也会保留本地谱面文件。", pack.name))
-            .buttons(vec!["取消".into(), "编辑名称".into(), "编辑曲目".into(), "导出曲包".into(), "删除曲包".into()])
+        Dialog::plain("Manage collection", format!("{}\nEditing charts only changes grouping. Deleting a collection keeps the local chart files.", pack.name))
+            .buttons(vec!["Cancel".into(), "Edit name".into(), "Edit charts".into(), "Export collection".into(), "Delete collection".into()])
             .listener(move |_, index| {
                 let next = match index {
                     1 => 3,
@@ -105,7 +105,7 @@ impl CollectionPage {
                 .collect::<Vec<_>>()
         });
         if pack.as_ref().is_some_and(|pack| selected.len() < pack.charts.len()) {
-            show_message("部分谱面已不在本地，保存时将从曲包分组移除").warn();
+            show_message("Some charts are no longer local; they'll be removed from the grouping when you save").warn();
         }
         self.editing = pack.map(|pack| pack.id);
         let mut view = ChartsView::new(self.icons.clone(), s.icons.clone());
@@ -137,10 +137,10 @@ impl CollectionPage {
             5 => {
                 let action = self.action.clone();
                 Dialog::plain(
-                    "删除曲包",
-                    format!("确定删除曲包“{}”？\n仅删除曲包分组，本地谱面、音乐和曲绘文件均会保留，仍可在本地曲库中使用。", pack.name),
+                    "Delete collection",
+                    format!("Delete the collection \"{}\"?\nOnly the grouping is removed; local chart, music, and jacket files are kept and still usable in your local library.", pack.name),
                 )
-                .buttons(vec!["取消".into(), "删除分组".into()])
+                .buttons(vec!["Cancel".into(), "Delete grouping".into()])
                 .listener(move |_, index| {
                     if index == 1 {
                         action.store(6, Ordering::Relaxed);
@@ -153,7 +153,7 @@ impl CollectionPage {
                 match songpacks::remove(pack.id) {
                     Ok(()) => {
                         self.reload()?;
-                        show_message("曲包分组已删除，本地谱面文件已保留").ok();
+                        show_message("Collection grouping deleted; local chart files were kept").ok();
                     }
                     Err(err) => show_error(err),
                 }
@@ -161,7 +161,7 @@ impl CollectionPage {
             }
             7 => {
                 let name = sanitize_filename::sanitize(&pack.name);
-                let name = if name.is_empty() { "曲包".to_owned() } else { name };
+                let name = if name.is_empty() { "Collection".to_owned() } else { name };
                 self.export = Some(Export::Preparing(format!("{name}.zip"), Task::new(async move {
                     tokio::task::spawn_blocking(move || songpacks::export(&pack)).await?
                 })));

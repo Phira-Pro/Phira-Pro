@@ -33,7 +33,7 @@ impl RenderPage {
                 .selected
                 .as_ref()
                 .map(|v| (v.name.as_str(), v.subtitle.as_str()))
-                .unwrap_or(("选择要渲染的谱面", "从谱面库选择，展示文字可在开场分类中单独设置"));
+                .unwrap_or(("Choose a chart to render", "Pick from your chart library; display text can be set separately under Opening"));
             self.pick.build(ui, t, r, |ui, path| {
                 ui.fill_path(&path, semi_black(0.30));
                 ui.text(name)
@@ -49,7 +49,7 @@ impl RenderPage {
                     .max_width(r.w - 0.20)
                     .color(semi_white(0.65))
                     .draw();
-                ui.text(if self.selected.is_some() { "更换" } else { "选择" })
+                ui.text(if self.selected.is_some() { "Change" } else { "Choose" })
                     .pos(r.right() - 0.025, r.center().y)
                     .anchor(1., 0.5)
                     .no_baseline()
@@ -58,19 +58,19 @@ impl RenderPage {
             });
             let r = layout.replay;
             let selected = self.replay.is_some();
-            let name = self.replay.as_ref().map_or("自动游玩", |replay| replay.title.as_str());
+            let name = self.replay.as_ref().map_or("Auto play", |replay| replay.title.as_str());
             let clear_width = if selected { 0.12 } else { 0. };
             let pick = Rect::new(r.x, r.y, r.w - clear_width, r.h);
             self.pick_replay.build(ui, t, pick, |ui, path| {
                 ui.fill_path(&path, semi_black(0.30));
-                ui.text(if selected { "更换回放文件" } else { "选择回放文件" })
+                ui.text(if selected { "Change replay file" } else { "Choose replay file" })
                     .pos(pick.x + 0.016, pick.y + 0.012).size(0.37).no_baseline().max_width(pick.w - 0.032).draw();
                 ui.text(name).pos(pick.x + 0.016, pick.y + 0.054).size(SMALL).no_baseline()
                     .max_width(pick.w - 0.032).color(semi_white(0.65)).draw();
             });
             if selected {
                 let clear = Rect::new(pick.right() + 0.006, r.y, clear_width - 0.006, r.h);
-                self.clear_replay.render_text(ui, clear, t, "清除", SMALL, false);
+                self.clear_replay.render_text(ui, clear, t, "Clear", SMALL, false);
             } else {
                 self.clear_replay.invalidate();
             }
@@ -113,17 +113,17 @@ impl RenderPage {
             });
             self.status_scroll = status_scroll;
             self.start
-                .render_text(ui, layout.footer[0], t, if self.busy() { "取消渲染" } else { "开始渲染" }, BODY, true);
+                .render_text(ui, layout.footer[0], t, if self.busy() { "Cancel render" } else { "Start render" }, BODY, true);
             self.open.render_text(
                 ui,
                 layout.footer[1],
                 t,
                 if cfg!(target_os = "android") {
-                    "保存到下载目录"
+                    "Saved to Downloads"
                 } else if cfg!(target_os = "ios") {
-                    "查看保存位置"
+                    "View save location"
                 } else {
-                    "打开输出目录"
+                    "Open output folder"
                 },
                 BODY,
                 false,
@@ -138,15 +138,15 @@ impl RenderPage {
         let mut y = 0.;
         let overview = self.category == Category::Overview;
         let count = settings::FIELDS.iter().filter(|f| overview || f.info().0 == self.category).count();
-        paragraph(ui, &mut y, width, &format!("{}  /  {} 项", self.category.label(), count), 0.40, WHITE);
+        paragraph(ui, &mut y, width, &format!("{}  /  {} items", self.category.label(), count), 0.40, WHITE);
         if self.busy() {
-            paragraph(ui, &mut y, width, "正在按当前设置渲染，完成或取消后可修改。", SMALL, semi_white(0.65));
+            paragraph(ui, &mut y, width, "Rendering with the current settings; you can edit them once it finishes or is cancelled.", SMALL, semi_white(0.65));
         } else if overview {
-            paragraph(ui, &mut y, width, "当前所有参数。切换上方分类即可编辑。", SMALL, semi_white(0.65));
+            paragraph(ui, &mut y, width, "All current parameters. Switch categories above to edit them.", SMALL, semi_white(0.65));
         } else if self.category == Category::Flow {
-            paragraph(ui, &mut y, width, "开场 → 游玩入场 → 谱面 → 游玩退场 → 结算", SMALL, semi_white(0.65));
+            paragraph(ui, &mut y, width, "Opening → gameplay intro → chart → gameplay outro → ending", SMALL, semi_white(0.65));
         } else if self.category == Category::Ending {
-            paragraph(ui, &mut y, width, "头像、玩家信息及自定义统计仅用于视频展示。", SMALL, semi_white(0.65));
+            paragraph(ui, &mut y, width, "Avatar, player info, and custom stats are only for the video.", SMALL, semi_white(0.65));
         }
         let columns = if width >= 1.35 { 2 } else { 1 };
         let column_w = (width - GAP * (columns - 1) as f32) / columns as f32;
@@ -197,7 +197,7 @@ impl RenderPage {
         }
         if self.category == Category::Output {
             y += 0.015;
-            paragraph(ui, &mut y, width, "视频编码器", BODY, WHITE);
+            paragraph(ui, &mut y, width, "Video encoder", BODY, WHITE);
             #[cfg(any(target_os = "windows", target_os = "android"))]
             {
                 paragraph(ui, &mut y, width, &self.ffmpeg.description(), SMALL, semi_white(0.75));
@@ -216,9 +216,9 @@ impl RenderPage {
                 &mut y,
                 width,
                 if cfg!(target_os = "ios") {
-                    "使用 iOS 系统编码器"
+                    "Use iOS system encoder"
                 } else {
-                    "使用系统 FFmpeg"
+                    "Use system FFmpeg"
                 },
                 SMALL,
                 semi_white(0.65),
@@ -233,7 +233,7 @@ impl RenderPage {
                 .iter()
                 .find(|choice| choice.selection == self.prefs.resource_pack)
                 .map(|choice| choice.label.clone())
-                .unwrap_or_else(|| "资源包不可用，请重新选择".into())
+                .unwrap_or_else(|| "Resource pack unavailable; choose again".into())
         } else {
             settings::value(&self.prefs, field)
         }
@@ -326,8 +326,8 @@ impl RenderPage {
         } else {
             let busy = self.busy();
             let button = &mut self.fields[field as usize];
-            let caption = if kind == Kind::Folder { "更改目录" } else { &value };
-            let chosen = kind == Kind::Toggle && value == "开启";
+            let caption = if kind == Kind::Folder { "Change folder" } else { &value };
+            let chosen = kind == Kind::Toggle && value == "On";
             ui.alpha(if busy { 0.5 } else { alpha }, |ui| button.render_text(ui, control, t, caption, 0.34, chosen));
             if !enabled || busy {
                 button.invalidate();
@@ -343,8 +343,8 @@ impl RenderPage {
     fn render_status(&mut self, ui: &mut Ui, width: f32) -> (f32, f32) {
         let mut y = 0.;
         match &self.job {
-            Job::Idle => paragraph(ui, &mut y, width, "选择谱面和画面预设后开始导出。视频按固定帧率渲染，过程不播放声音。", SMALL, semi_white(0.65)),
-            Job::Loading(_) => paragraph(ui, &mut y, width, "正在加载谱面并合成视频音轨…", BODY, WHITE),
+            Job::Idle => paragraph(ui, &mut y, width, "Choose a chart and visual preset to start exporting. Video renders at a fixed frame rate and plays no audio.", SMALL, semi_white(0.65)),
+            Job::Loading(_) => paragraph(ui, &mut y, width, "Loading chart and building the video audio track…", BODY, WHITE),
             Job::Rendering { renderer, started } => {
                 let (frame, total) = renderer.progress();
                 let p = if total > 0 { frame as f32 / total as f32 } else { 0. }.clamp(0., 1.);
@@ -352,13 +352,13 @@ impl RenderPage {
                 let eta = if frame > 0 {
                     fmt_duration(elapsed / frame as f64 * total.saturating_sub(frame) as f64)
                 } else {
-                    "计算中".into()
+                    "Calculating".into()
                 };
                 paragraph(
                     ui,
                     &mut y,
                     width,
-                    &format!("{}   {:.1}%   {frame}/{total} 帧   预计剩余 {eta}", renderer.stage().map_or("渲染中", |stage| stage.label()), p * 100.),
+                    &format!("{}   {:.1}%   {frame}/{total} frames   about {eta} left", renderer.stage().map_or("Rendering", |stage| stage.label()), p * 100.),
                     SMALL,
                     WHITE,
                 );
@@ -370,10 +370,10 @@ impl RenderPage {
                 y += 0.02;
             }
             Job::Done { path, frames, secs } => {
-                paragraph(ui, &mut y, width, &format!("完成 {frames} 帧，用时 {}", fmt_duration(*secs)), SMALL, WHITE);
+                paragraph(ui, &mut y, width, &format!("Rendered {frames} frames in {}", fmt_duration(*secs)), SMALL, WHITE);
                 paragraph(ui, &mut y, width, path, SMALL, semi_white(0.65));
             }
-            Job::Failed(err) => paragraph(ui, &mut y, width, &format!("渲染失败：{err}"), SMALL, Color::new(1., 0.6, 0.55, 1.)),
+            Job::Failed(err) => paragraph(ui, &mut y, width, &format!("Render failed: {err}"), SMALL, Color::new(1., 0.6, 0.55, 1.)),
         }
         (width, y + 0.005)
     }

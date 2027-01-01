@@ -59,26 +59,26 @@ fn find_chart_with(
         .chain(candidates.iter().cloned())
         .filter(|p| seen.insert(p.clone()))
         .collect::<Vec<_>>();
-    let mut status = "未找到录制时谱面；仅分析输入特征".to_owned();
+    let mut status = "Recorded chart not found; analysing input features only".to_owned();
     let total = paths.len().max(1) * 5;
     for (index, path) in paths.into_iter().enumerate() {
         control.progress(index * 5, total)?;
-        control.describe(format!("检查第 {} 个候选谱面", index + 1))?;
+        control.describe(format!("Checking candidate chart {}", index + 1))?;
         control.check()?;
         let Ok(mut fs) = open(&path) else { continue };
-        control.describe("读取谱面配置")?;
+        control.describe("Reading chart config")?;
         let Ok(info) = wait(prpr::fs::load_info(fs.as_mut()), control)? else {
             continue;
         };
         control.progress(index * 5 + 1, total)?;
-        control.describe("核对谱面内容")?;
+        control.describe("Verifying chart content")?;
         let Ok(fingerprint) = wait(replay::library::fingerprint(fs.as_mut(), &info), control)? else {
             continue;
         };
         let verified = if let Some(expected) = &replay.meta.fingerprint {
             if expected != &fingerprint {
                 if preferred == Some(path.as_str()) {
-                    status = "关联谱面内容不一致；已禁用依赖谱面的检测".into();
+                    status = "Linked chart content mismatch; chart-dependent checks are disabled".into();
                 }
                 continue;
             }
@@ -101,19 +101,19 @@ fn find_chart_with(
             false
         };
         control.progress(index * 5 + 2, total)?;
-        control.describe("核对录制音频")?;
+        control.describe("Verifying recorded audio")?;
         let audio = match &replay.meta.audio_fingerprint {
             Some(expected) => match wait(replay::library::audio_fingerprint(fs.as_mut(), &info), control)? {
-                Ok(actual) if &actual == expected => "一致",
-                Ok(_) => "不一致（音频相关核对停用）",
-                Err(_) => "无法读取",
+                Ok(actual) if &actual == expected => "match",
+                Ok(_) => "mismatch (audio checks disabled)",
+                Err(_) => "unreadable",
             },
-            None => "未记录",
+            None => "Not recorded",
         }
         .to_owned();
         control.check()?;
         control.progress(index * 5 + 3, total)?;
-        control.describe("解析音符与判定线")?;
+        control.describe("Parsing notes and judgement lines")?;
         match wait(GameScene::load_chart_for_analysis(fs.as_mut(), &info), control)? {
             Ok((chart, _, _)) => {
                 control.progress(total, total)?;
@@ -123,16 +123,16 @@ fn find_chart_with(
                     verified,
                     audio,
                     status: if verified {
-                        "谱面内容校验一致"
+                        "Chart content verified"
                     } else {
-                        "谱面关联未校验；计时与几何仅供观察"
+                        "Chart link unverified; timing and geometry are observational only"
                     }
                     .into(),
                     fingerprint: Some(fingerprint),
                 });
             }
             Err(e) => {
-                status = format!("谱面解析失败：{e}；仅分析输入特征");
+                status = format!("Chart parsing failed: {e}; analysing input features only");
                 break;
             }
         }
@@ -142,7 +142,7 @@ fn find_chart_with(
         chart: None,
         local: None,
         verified: false,
-        audio: "未核对".into(),
+        audio: "Not verified".into(),
         status,
         fingerprint: None,
     })
@@ -196,7 +196,7 @@ mod tests {
         let start = std::time::Instant::now();
         let error = wait(std::future::pending::<()>(), &control).unwrap_err();
         worker.join().unwrap();
-        assert!(error.to_string().contains("取消"));
+        assert!(error.to_string().contains("cancelled"));
         assert!(start.elapsed() < Duration::from_secs(1));
     }
 
@@ -253,12 +253,12 @@ mod tests {
             control.set_stage(1).unwrap();
             let bound = find_chart_with(&replay, Some("fixture"), &[], &control, |_| prpr::fs::fs_from_file(path)).unwrap();
             assert!(bound.verified && bound.chart.is_some());
-            assert_eq!(bound.audio, "一致");
+            assert_eq!(bound.audio, "match");
             assert!((control.fraction() - 2. / 6.).abs() < 1e-6);
         }
         std::fs::write(dir.path().join("chart.json"), b"changed").unwrap();
         let bound = find_chart_with(&replay, Some("fixture"), &[], &Control::default(), |_| prpr::fs::fs_from_file(dir.path())).unwrap();
         assert!(!bound.verified && bound.chart.is_none());
-        assert!(bound.status.contains("不一致"));
+        assert!(bound.status.contains("mismatch"));
     }
 }

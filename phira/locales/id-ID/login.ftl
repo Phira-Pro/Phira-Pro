@@ -1,10 +1,10 @@
-login = Login
+login = Masuk
 login-sub = Login untuk menggunakan fitur-fitur online dan berinteraksi dengan player-player lain
 back-login = Balik ke Login
-register = Register
+register = Daftar
 email = Email
-username = Username
-password = Password
+username = Nama pengguna
+password = Kata sandi
 name-length-req = Panjang username harus di antara { $min } dan { $max } karakter.
 name-has-illegal-char = Username mengandung karakter illegal.
 pwd-length-req = Panjang password harus di antara { $min } dan { $max } karakter.

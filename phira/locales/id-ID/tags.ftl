@@ -12,11 +12,11 @@ confirm = Konfirmasi
 
 filter-by-rating = Filter berdasarkan rating
 
-regular = Regular
-troll = Troll
-plain = Plain
+regular = Reguler
+troll = Iseng
+plain = Konfigurasi murni
 visual = Visual
 
 filter-me = Diupload oleh saya
-filter-unreviewed = Unreviewed
+filter-unreviewed = Belum ditinjau
 filter-stabilize = Stabilize request

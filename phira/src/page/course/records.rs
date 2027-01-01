@@ -28,13 +28,13 @@ pub(crate) struct Record {
 pub(crate) fn load_at(root: &Path) -> Result<Vec<Record>> {
     let path = root.join("course-history.json");
     let mut records: Vec<Record> = if path.exists() {
-        serde_json::from_slice(&std::fs::read(&path)?).context("读取课题成绩历史失败")?
+        serde_json::from_slice(&std::fs::read(&path)?).context("Failed to read course score history")?
     } else {
         Vec::new()
     };
     let legacy = root.join("course-rating.json");
     if legacy.exists() {
-        let mut record: Record = serde_json::from_slice(&std::fs::read(legacy)?).context("读取旧课题成绩失败")?;
+        let mut record: Record = serde_json::from_slice(&std::fs::read(legacy)?).context("Failed to read legacy course scores")?;
         record.id = format!("legacy-{}", record.time);
         if !records.iter().any(|r| r.id == record.id) {
             records.push(record);

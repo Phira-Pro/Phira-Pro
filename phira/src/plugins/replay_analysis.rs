@@ -51,7 +51,7 @@ impl Analyzer {
     }
     pub fn analyze(&self, data: Arc<Dataset>, control: &Control) -> Result<Value> {
         control.check()?;
-        anyhow::ensure!(self.current(), "插件已变更，请重新分析");
+        anyhow::ensure!(self.current(), "The plugin changed; analyse again");
         let mut engine = engine();
         let stop = control.clone();
         engine.on_progress(move |_| stop.check().err().map(|e| Dynamic::from(e.to_string())));
@@ -90,9 +90,9 @@ impl Analyzer {
             ui: None,
         };
         let value = invoke(&mut runtime, "on_replay_analysis", &data.plugin_payload(), "replay.read")
-            .with_context(|| runtime.error.unwrap_or_else(|| "插件未返回分析报告".into()))?;
+            .with_context(|| runtime.error.unwrap_or_else(|| "The plugin returned no analysis report".into()))?;
         control.check()?;
-        anyhow::ensure!(self.current(), "插件已变更，已丢弃旧分析结果");
+        anyhow::ensure!(self.current(), "The plugin changed; the old analysis result was discarded");
         crate::replay::analysis::validate_report(&value)?;
         Ok(value)
     }

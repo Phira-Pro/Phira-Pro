@@ -101,7 +101,7 @@ pub struct Window;
 #[cfg(not(any(target_os = "windows", target_os = "android", target_os = "ios")))]
 impl Window {
     pub fn open(_: String, _: PathBuf) -> Result<Self> {
-        anyhow::bail!("当前平台尚未接入编辑器网页容器")
+        anyhow::bail!("This platform does not have the editor web view yet")
     }
     pub fn visible(&self, _: bool) {}
     pub fn error(&self) -> Option<String> {

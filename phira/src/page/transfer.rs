@@ -48,7 +48,7 @@ fn pick_save(_default_name: &str) -> Option<PathBuf> {
 
 #[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
 fn pick_zip() -> Option<PathBuf> {
-    rfd::FileDialog::new().add_filter("Phira 备份", &["zip"]).pick_file()
+    rfd::FileDialog::new().add_filter("Phira backup", &["zip"]).pick_file()
 }
 
 #[cfg(any(target_os = "android", target_os = "ios", target_env = "ohos"))]
@@ -158,7 +158,7 @@ impl Page for TransferPage {
     fn on_back_pressed(&mut self, _: &mut SharedState) -> bool {
         let busy = self.busy.is_some() || self.backup_task.is_some() || self.pending_backup.is_some() || self.restore_scan.is_some();
         if busy {
-            show_message("正在处理文件，请稍候").warn();
+            show_message("Processing files, please wait").warn();
         }
         busy
     }
@@ -175,7 +175,7 @@ impl Page for TransferPage {
                     self.pending_backup = Some(path);
                     super::request_export(Self::backup_name());
                 }
-                Err(e) => show_error(e.context("备份失败")),
+                Err(e) => show_error(e.context("Backup failed")),
             }
         }
         if self.pending_backup.is_some() {
@@ -189,7 +189,7 @@ impl Page for TransferPage {
                             let result = (|| -> Result<String> {
                                 std::io::copy(&mut std::fs::File::open(&path)?, &mut output.file)?;
                                 output.file.flush()?;
-                                Ok("备份已导出".into())
+                                Ok("Backup exported".into())
                             })();
                             if result.is_err() {
                                 let _ = (output.deleter)();
@@ -216,7 +216,7 @@ impl Page for TransferPage {
             self.restore_scan = None;
             match result {
                 Ok(p) => self.restore_preview = Some(p),
-                Err(e) => show_error(e.context("备份预检失败")),
+                Err(e) => show_error(e.context("Backup pre-check failed")),
             }
         }
         if let Some(task) = &mut self.busy {
@@ -307,21 +307,21 @@ impl Page for TransferPage {
                         let failure = match outcome {
                             Ok(Ok(())) => None,
                             Ok(Err(err)) => Some(format!("{err:#}")),
-                            Err(_) => Some("内部错误".to_owned()),
+                            Err(_) => Some("Internal error".to_owned()),
                         };
                         if let Some(detail) = failure {
                             return Ok(format!(
-                                "已还原 {n} 个文件，但设置重载失败：{detail}。请重新启动应用；重启前本会话不会写入 data.json。恢复前快照：{}",
+                                "Restored {n} files, but reloading settings failed: {detail}. Restart the app; this session won't write data.json before the restart. Pre-restore snapshot: {}",
                                 snapshot.display()
                             ));
                         }
                     }
-                    let mut message = format!("已还原 {n} 个文件。恢复前快照：{}", snapshot.display());
+                    let mut message = format!("Restored {n} files. Pre-restore snapshot: {}", snapshot.display());
                     if !replace {
-                        message.push_str(" 同名文件保留本机版本；如需覆盖，请重新还原并选择「替换」。");
+                        message.push_str(" Same-name files kept the local version; to overwrite, restore again and choose \"Replace\".");
                     }
                     if appearance {
-                        message.push_str(" 外观与字体需重启应用后生效。");
+                        message.push_str(" Appearance and fonts take effect after restarting the app.");
                     }
                     Ok(message)
                 });
@@ -548,7 +548,7 @@ impl Page for TransferPage {
                     } else {
                         crate::ttl!("switch-off")
                     };
-                    let cfg_label = format!("{}：{}", tl!("transfer-import-config"), state);
+                    let cfg_label = format!("{}: {}", tl!("transfer-import-config"), state);
                     self.btn_import_config
                         .render_text(ui, Rect::new(0., y, w, 0.095), t, &cfg_label, 0.55, false);
                     y += 0.095 + 0.012;
@@ -585,28 +585,28 @@ impl Page for TransferPage {
 
                 let d = migrate::MIN_DIFF_PRESETS[self.mig_min_diff];
                 let label = if d > 0. {
-                    format!("{}：{d:.1}", tl!("migrate-min-diff"))
+                    format!("{}: {d:.1}", tl!("migrate-min-diff"))
                 } else {
-                    format!("{}：{}", tl!("migrate-min-diff"), tl!("migrate-unlimited"))
+                    format!("{}: {}", tl!("migrate-min-diff"), tl!("migrate-unlimited"))
                 };
                 self.btn_mig_min_diff.render_text(ui, Rect::new(0., y, w, 0.095), t, &label, 0.55, false);
                 y += 0.095 + 0.012;
 
                 let r = migrate::MIN_RATING_PRESETS[self.mig_min_rating];
                 let label = if r > 0. {
-                    format!("{}：{r:.2}", tl!("migrate-min-rating"))
+                    format!("{}: {r:.2}", tl!("migrate-min-rating"))
                 } else {
-                    format!("{}：{}", tl!("migrate-min-rating"), tl!("migrate-unlimited"))
+                    format!("{}: {}", tl!("migrate-min-rating"), tl!("migrate-unlimited"))
                 };
                 self.btn_mig_min_rating
                     .render_text(ui, Rect::new(0., y, w, 0.095), t, &label, 0.55, false);
                 y += 0.095 + 0.012;
 
-                let label = format!("{}：{}", tl!("migrate-ranked-only"), on_off(self.mig_ranked_only));
+                let label = format!("{}: {}", tl!("migrate-ranked-only"), on_off(self.mig_ranked_only));
                 self.btn_mig_ranked.render_text(ui, Rect::new(0., y, w, 0.095), t, &label, 0.55, false);
                 y += 0.095 + 0.012;
 
-                let label = format!("{}：{}", tl!("migrate-skip"), on_off(self.mig_skip));
+                let label = format!("{}: {}", tl!("migrate-skip"), on_off(self.mig_skip));
                 self.btn_mig_skip.render_text(ui, Rect::new(0., y, w, 0.095), t, &label, 0.55, false);
                 y += 0.095 + 0.016;
 
@@ -691,7 +691,7 @@ impl Page for TransferPage {
                     b.invalidate();
                 }
                 if let Some((_, p)) = &self.restore_preview {
-                    ui.text(format!("备份预检 · {} · {:.1} MiB", p.version.as_deref().unwrap_or("旧版备份"), p.bytes as f64 / 1048576.))
+                    ui.text(format!("Backup pre-check · {} · {:.1} MiB", p.version.as_deref().unwrap_or("Legacy backup"), p.bytes as f64 / 1048576.))
                         .pos(0., y)
                         .size(0.42)
                         .draw();
@@ -702,7 +702,7 @@ impl Page for TransferPage {
                             Rect::new(0., y, w, 0.085),
                             t,
                             format!(
-                                "{} {} · {} 个文件 · {} 个同名",
+                                "{} {} · {} files · {} same-name",
                                 if self.restore_options.selected[i] { "−" } else { "+" },
                                 transfer::restore::CATEGORIES[i],
                                 p.files[i],
@@ -718,15 +718,15 @@ impl Page for TransferPage {
                         Rect::new(0., y, w, 0.085),
                         t,
                         if self.restore_options.replace {
-                            "同名：替换（自动保存恢复前快照）"
+                            "Same name: replace (auto-saves a pre-restore snapshot)"
                         } else {
-                            "同名：保留本机文件"
+                            "Same name: keep local files"
                         },
                         0.4,
                         false,
                     );
                     y += 0.1;
-                    self.restore_buttons[8].render_text(ui, Rect::new(0., y, w, 0.085), t, "还原所选内容", 0.45, true);
+                    self.restore_buttons[8].render_text(ui, Rect::new(0., y, w, 0.085), t, "Restore selected", 0.45, true);
                     y += 0.12;
                 }
                 // ---------------- 状态 ----------------

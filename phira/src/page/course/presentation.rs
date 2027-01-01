@@ -57,12 +57,12 @@ pub(super) fn rank_index(total: u32, full_combo: bool) -> usize {
 }
 pub(super) fn grade(total: u32) -> &'static str {
     match badge_index(total) {
-        Some(0) => "彩色",
-        Some(1) => "金色",
-        Some(2) => "红色",
-        Some(3) => "蓝色",
-        Some(4) => "绿色",
-        _ => "未达标",
+        Some(0) => "Rainbow",
+        Some(1) => "Gold",
+        Some(2) => "Red",
+        Some(3) => "Blue",
+        Some(4) => "Green",
+        _ => "Not achieved",
     }
 }
 pub(super) fn score(stages: &[Stage]) -> u32 {
@@ -113,15 +113,15 @@ fn text_fit(ui: &mut Ui, text: &str, pos: Vec2, anchor: Vec2, height: f32, width
 pub(super) fn results(ui: &mut Ui, assets: &mut Assets, stages: &[Stage], aborted: bool, saved: bool, buttons: &mut [DRectButton; 4], t: f32) {
     std::mem::swap(ui.text_painter, &mut assets.font);
     let area = ui.screen_rect().feather(-0.06);
-    buttons[0].render_text(ui, Rect::new(area.x, area.y, 0.22, 0.075), t, "返回", 0.4, false);
+    buttons[0].render_text(ui, Rect::new(area.x, area.y, 0.22, 0.075), t, "Back", 0.4, false);
     ui.text(if aborted {
-        "课题已中断".into()
+        "Course interrupted".into()
     } else {
         get_data()
             .me
             .as_ref()
-            .map(|me| format!("{} · 课题结算", me.name))
-            .unwrap_or("课题结算".into())
+            .map(|me| format!("{} · course results", me.name))
+            .unwrap_or("Course results".into())
     })
     .pos(area.right(), area.y + 0.035)
     .anchor(1., 0.5)
@@ -211,12 +211,12 @@ pub(super) fn results(ui: &mut Ui, assets: &mut Assets, stages: &[Stage], aborte
     let icon_rect = Rect::new(0.84, total_rect.center().y, 0., 0.).feather((screen.h * 0.080).min(0.13));
     ui.fill_rect(icon_rect, (**icon, icon_rect, ScaleType::Fit));
     let button_y = screen.bottom() - 0.105;
-    buttons[1].render_text(ui, Rect::new(area.x, button_y, 0.25, 0.065), t, "重新挑战", 0.4, false);
+    buttons[1].render_text(ui, Rect::new(area.x, button_y, 0.25, 0.065), t, "Retry", 0.4, false);
     if stages.len() == 3 && !aborted {
-        buttons[3].render_text(ui, Rect::new(area.x + 0.27, button_y, 0.25, 0.065), t, if saved { "已保存" } else { "保存成绩" }, 0.4, saved);
+        buttons[3].render_text(ui, Rect::new(area.x + 0.27, button_y, 0.25, 0.065), t, if saved { "Saved" } else { "Save score" }, 0.4, saved);
     }
     if stages.len() == 3 && !aborted {
-        buttons[2].render_text(ui, Rect::new(area.right() - 0.20, button_y, 0.20, 0.065), t, "继续", 0.4, true);
+        buttons[2].render_text(ui, Rect::new(area.right() - 0.20, button_y, 0.20, 0.065), t, "Continue", 0.4, true);
     }
     std::mem::swap(ui.text_painter, &mut assets.font);
 }

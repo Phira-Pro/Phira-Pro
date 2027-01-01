@@ -48,9 +48,9 @@ pub fn soundtrack(timeline: &RenderTimeline, music: Option<AudioClip>, ending: A
 
 pub fn mix(duration: f64, tracks: Vec<AudioPlacement>) -> Result<Vec<Frame>> {
     let count = (duration * SAMPLE_RATE as f64).ceil() as usize;
-    ensure!(count <= (u32::MAX as usize - 36) / 4, "音频长度超过 WAV 支持范围，请分段导出");
+    ensure!(count <= (u32::MAX as usize - 36) / 4, "Audio is longer than WAV supports; export it in parts");
     let mut frames = Vec::new();
-    frames.try_reserve_exact(count).context("没有足够内存合成视频音轨")?;
+    frames.try_reserve_exact(count).context("Not enough memory to build the video audio track")?;
     frames.resize(count, Frame::default());
     for placement in tracks {
         let first = (placement.at * SAMPLE_RATE as f64).round() as i64;

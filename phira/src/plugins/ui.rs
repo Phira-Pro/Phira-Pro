@@ -34,9 +34,9 @@ pub(crate) use view::{Destination, Navigation};
 // Check depth and finite numbers before recursive serde conversion. In particular,
 // converting a non-finite float to JSON null would silently remove optional fields.
 pub(super) fn check_output(value: &rhai::Dynamic, depth: u8) -> Result<()> {
-    anyhow::ensure!(depth <= 24, "界面返回对象嵌套超过 24 层");
+    anyhow::ensure!(depth <= 24, "UI return object is nested more than 24 levels deep");
     if let Ok(n) = value.as_float() {
-        anyhow::ensure!(n.is_finite(), "界面返回值包含非有限数值");
+        anyhow::ensure!(n.is_finite(), "UI return value contains a non-finite number");
     } else if let Ok(array) = value.as_array_ref() {
         for v in array.iter() {
             check_output(v, depth + 1)?;
@@ -509,13 +509,13 @@ pub(crate) fn save_state(id: &str) -> Result<()> {
         let r = list
             .iter_mut()
             .find(|r| r.plugin.manifest.id == id && r.error.is_none())
-            .context("请先启用插件并确认运行正常")?;
-        let state = &r.ui.as_ref().context("该插件未声明 ui.render")?.state;
+            .context("Enable the plugin and make sure it runs correctly first")?;
+        let state = &r.ui.as_ref().context("This plugin doesn't declare ui.render")?.state;
         let mut installed = super::read_index()?;
-        let p = installed.iter_mut().find(|p| p.manifest.id == id).context("插件已不存在")?;
-        anyhow::ensure!(p.settings.is_object() && r.plugin.settings.is_object(), "插件设置格式无效");
+        let p = installed.iter_mut().find(|p| p.manifest.id == id).context("The plugin no longer exists")?;
+        anyhow::ensure!(p.settings.is_object() && r.plugin.settings.is_object(), "Invalid plugin settings");
         p.settings["uiState"] = state.clone();
-        anyhow::ensure!(serde_json::to_vec(&p.settings)?.len() <= 16 << 10, "合并界面状态后设置超过 16 KiB");
+        anyhow::ensure!(serde_json::to_vec(&p.settings)?.len() <= 16 << 10, "Merging the UI state makes the settings exceed 16 KiB");
         super::write_index(&installed)?;
         std::sync::Arc::make_mut(&mut r.plugin).settings["uiState"] = state.clone();
         Ok(())

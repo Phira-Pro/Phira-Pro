@@ -8,7 +8,7 @@ use std::{
 const CURRENT: &str = "PhiraPro-startup-log.txt";
 const PREVIOUS: &str = "PhiraPro-startup-previous.txt";
 const LIMIT: u64 = 64 * 1024;
-const README: &str = "Phira Pro 文件共享\n\niOS 的谱面、成绩及设置保存在应用内部的 Library/data 中，其他平台沿用各自的数据目录。请使用应用内的备份、导出功能管理。\n\n启动问题排查：\nPhiraPro-startup-log.txt：本次启动的版本、时间及阶段。\nPhiraPro-startup-previous.txt：上一次启动日志（重开应用后可用于查找上次退出的位置）。\nPhiraPro-startup-error.txt：捕获到的启动错误；仅发生相关错误时生成，请核对其中的时间和构建号。\n\n反馈黑屏或闪退时，请发送上述日志文件，并说明设备型号、系统版本及安装方式。日志只记录启动阶段与错误，不上传任何数据。\n";
+const README: &str = "Phira Pro file sharing\n\nOn iOS, charts, scores, and settings are kept inside the app at Library/data; other platforms keep their own data directories. Use the in-app backup and export features to manage them.\n\nStartup troubleshooting:\nPhiraPro-startup-log.txt: the version, time, and stage of this launch.\nPhiraPro-startup-previous.txt: the previous launch log (after reopening, use it to find where the last launch stopped).\nPhiraPro-startup-error.txt: captured startup errors; created only when such an error occurs, so check the time and build number inside.\n\nWhen reporting a black screen or crash, send the log files above and include the device model, OS version, and install method. The logs only record startup stages and errors, and upload no data.\n";
 
 pub(super) fn prepare(directory: &Path, identity: &str) -> io::Result<PathBuf> {
     fs::create_dir_all(directory)?;
@@ -16,7 +16,7 @@ pub(super) fn prepare(directory: &Path, identity: &str) -> io::Result<PathBuf> {
     match fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(directory.join("PhiraPro-说明.txt"))
+        .open(directory.join("PhiraPro-notes.txt"))
     {
         Ok(mut file) => file.write_all(README.as_bytes())?,
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
@@ -60,10 +60,10 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let directory = root.path().join("Documents");
         let path = prepare(&directory, "build 75 first").unwrap();
-        assert!(directory.join("PhiraPro-说明.txt").is_file());
+        assert!(directory.join("PhiraPro-notes.txt").is_file());
         fs::write(directory.join("my-file.txt"), "keep").unwrap();
         fs::write(directory.join("PhiraPro-startup-error.txt"), "older error").unwrap();
-        fs::write(directory.join("PhiraPro-说明.txt"), "custom notes").unwrap();
+        fs::write(directory.join("PhiraPro-notes.txt"), "custom notes").unwrap();
         append(&path, "Stage: graphics bootstrap").unwrap();
         let first = fs::read(&path).unwrap();
         prepare(&directory, "build 75 second").unwrap();
@@ -71,7 +71,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "build 75 second\n");
         assert_eq!(fs::read_to_string(directory.join("my-file.txt")).unwrap(), "keep");
         assert_eq!(fs::read_to_string(directory.join("PhiraPro-startup-error.txt")).unwrap(), "older error");
-        assert_eq!(fs::read_to_string(directory.join("PhiraPro-说明.txt")).unwrap(), "custom notes");
+        assert_eq!(fs::read_to_string(directory.join("PhiraPro-notes.txt")).unwrap(), "custom notes");
     }
     #[test]
     fn log_is_bounded_and_keeps_valid_utf8() {

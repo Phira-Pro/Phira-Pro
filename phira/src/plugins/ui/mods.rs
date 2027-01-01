@@ -33,12 +33,12 @@ pub(super) fn names(mods: Mods) -> Vec<&'static str> {
 }
 
 fn flag(name: &str) -> Result<Mods, &'static str> {
-    FLAGS.iter().find(|(key, _)| *key == name).map(|(_, v)| *v).ok_or("未知谱面模组")
+    FLAGS.iter().find(|(key, _)| *key == name).map(|(_, v)| *v).ok_or("Unknown chart mod")
 }
 
 fn parse(list: &[String]) -> Result<Mods, &'static str> {
     if !SUPPORTED || list.len() > FLAGS.len() {
-        return Err("不支持这组谱面模组");
+        return Err("This combination of chart mods isn't supported");
     }
     let mut result = Mods::empty();
     for name in list {
@@ -46,7 +46,7 @@ fn parse(list: &[String]) -> Result<Mods, &'static str> {
         let item = flag(name)?;
         result.toggle_mod(item);
         if !result.contains(old | item) || (result & Mods::NOTE_BEHAVIOR).bits().count_ones() > 1 {
-            return Err("谱面模组重复或互斥");
+            return Err("Chart mods are duplicated or mutually exclusive");
         }
     }
     Ok(result)
@@ -62,7 +62,7 @@ pub(super) fn register(engine: &mut Engine) {
     }
     engine.register_fn("play_mods", |list: Array, action: ImmutableString| -> Result<Dynamic, Box<EvalAltResult>> {
         if list.len() > FLAGS.len() {
-            return Err("模组数量超限".into());
+            return Err("Too many mods".into());
         }
         let list = list.into_iter().map(|s| s.into_string()).collect::<Result<Vec<_>, _>>()?;
         let mut m = parse(&list)?;

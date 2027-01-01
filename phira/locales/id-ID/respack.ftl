@@ -7,3 +7,6 @@ info-content =
     Deskripsi: { $desc }
 cant-delete-builtin = Tidak bisa menghapus respack bawaan
 deleted = Terhapus
+
+label = Respack
+export = Ekspor

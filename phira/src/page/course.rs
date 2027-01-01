@@ -86,7 +86,7 @@ impl CourseScene {
                     let mut fs = fs_from_path(p)?;
                     let info = prpr::fs::load_info(fs.as_mut()).await?;
                     let identity = crate::replay::library::fingerprint(fs.as_mut(), &info).await?;
-                    anyhow::ensure!(seen.insert(identity), "课题中包含重复谱面内容，请选择三张不同谱面");
+                    anyhow::ensure!(seen.insert(identity), "The course contains duplicate chart content; choose three different charts");
                 }
             }
             let mut fs = fs_from_path(&path)?;
@@ -147,7 +147,7 @@ impl Scene for CourseScene {
         self.waiting = false;
         match result.downcast::<StageResult>() {
             Ok(result) => {
-                let (info, illustration) = self.pending.take().context("课题结果缺少谱面")?;
+                let (info, illustration) = self.pending.take().context("Course result is missing a chart")?;
                 self.stages.push(Stage {
                     info,
                     illustration,
@@ -207,7 +207,7 @@ impl Scene for CourseScene {
                 Err(e) => {
                     self.aborted = true;
                     self.shown_at = now;
-                    prpr::scene::show_error(e.context("课题加载失败"));
+                    prpr::scene::show_error(e.context("Failed to load course"));
                 }
             }
         }
@@ -226,7 +226,7 @@ impl Scene for CourseScene {
             if self.buttons[1].touch(touch, t) {
                 match self.save_rating() {
                     Ok(()) => self.transition = Some((now, Destination::Home)),
-                    Err(e) => prpr::scene::show_error(e.context("保存课题成绩失败")),
+                    Err(e) => prpr::scene::show_error(e.context("Failed to save course score")),
                 }
             }
             return Ok(true);
@@ -234,9 +234,9 @@ impl Scene for CourseScene {
         if self.buttons[3].touch(touch, t) && self.stages.len() == 3 && !self.aborted {
             match self.save_rating() {
                 Ok(()) => {
-                    prpr::scene::show_message("已保存到：设置 → 谱面 → 成绩历史 → 课题成绩").ok();
+                    prpr::scene::show_message("Saved to: Settings → Charts → Score history → Course scores").ok();
                 }
-                Err(e) => prpr::scene::show_error(e.context("保存课题成绩失败")),
+                Err(e) => prpr::scene::show_error(e.context("Failed to save course score")),
             }
             return Ok(true);
         }
@@ -282,8 +282,8 @@ impl Scene for CourseScene {
                 presentation::results(ui, assets, &self.stages, self.aborted, self.saved, &mut self.buttons, tm.real_time() as f32);
             }
         } else {
-            self.buttons[0].render_text(ui, Rect::new(-0.9, -0.2, 0.3, 0.1), tm.real_time() as f32, "返回", 0.4, false);
-            ui.text("课题加载失败").pos(0., 0.).anchor(0.5, 0.5).size(0.5).draw();
+            self.buttons[0].render_text(ui, Rect::new(-0.9, -0.2, 0.3, 0.1), tm.real_time() as f32, "Back", 0.4, false);
+            ui.text("Failed to load course").pos(0., 0.).anchor(0.5, 0.5).size(0.5).draw();
         }
         let black = if let Some((start, _)) = self.transition {
             fade((tm.real_time() - start) / Self::FADE)

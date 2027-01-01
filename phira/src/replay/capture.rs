@@ -47,8 +47,8 @@ impl Capture {
     }
 
     pub fn validate(&self, limit: usize) -> anyhow::Result<()> {
-        anyhow::ensure!(self.schema == 1 && self.inputs.len() <= limit && self.anchors.len() <= limit, "输入录制版本或数量无效");
-        anyhow::ensure!(self.recorder.len() <= 1024 && self.clock.len() <= 1024, "输入录制说明过长");
+        anyhow::ensure!(self.schema == 1 && self.inputs.len() <= limit && self.anchors.len() <= limit, "Invalid input recording version or count");
+        anyhow::ensure!(self.recorder.len() <= 1024 && self.clock.len() <= 1024, "Input recording description too long");
         let time = |v: f64| v.is_finite() && v.abs() <= 172800.;
         anyhow::ensure!(
             self.inputs.iter().all(|input| {
@@ -60,7 +60,7 @@ impl Capture {
                     && e.x.is_none_or(f32::is_finite)
                     && e.y.is_none_or(f32::is_finite)
             }) && self.inputs.windows(2).all(|w| w[0].seq < w[1].seq && w[0].frame <= w[1].frame),
-            "原始输入序列无效"
+            "Invalid raw input sequence"
         );
         anyhow::ensure!(
             self.anchors.iter().enumerate().all(|(i, a)| a.frame == i as u64
@@ -74,13 +74,13 @@ impl Capture {
                 && a.screen_height.is_finite()
                 && a.screen_height > 0.)
                 && self.anchors.windows(2).all(|w| w[0].frame < w[1].frame && w[0].uptime <= w[1].uptime),
-            "录制时钟锚点无效"
+            "Invalid recording clock anchor"
         );
         anyhow::ensure!(
             self.inputs
                 .iter()
                 .all(|i| self.anchors.get(i.frame as usize).is_some_and(|a| a.active == i.active)),
-            "输入缺少对应的时钟锚点"
+            "Input is missing its clock anchor"
         );
         Ok(())
     }

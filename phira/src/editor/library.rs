@@ -26,7 +26,7 @@ pub(super) struct LibraryAdapter {
 impl LibraryAdapter {
     pub fn request(&mut self, host: &EditorHost, id: String, request: LibraryRequest, bytes: Option<Vec<u8>>) {
         if self.pending.is_some() {
-            host.complete_library(&id, Err("谱面库操作尚未完成，请稍后重试".into()));
+            host.complete_library(&id, Err("The chart library operation hasn't finished; try again shortly".into()));
             return;
         }
         match request {
@@ -45,7 +45,7 @@ impl LibraryAdapter {
             }
             LibraryRequest::Read { key } => {
                 let Some(path) = self.keys.get(&key).cloned() else {
-                    host.complete_library(&id, Err("谱面列表已更新，请刷新后重新选择".into()));
+                    host.complete_library(&id, Err("The chart list changed; refresh and choose again".into()));
                     return;
                 };
                 self.pending = Some((
@@ -87,11 +87,11 @@ impl LibraryAdapter {
                     Err(_) => {
                         crate::get_data_mut().charts.retain(|chart| chart.local_path != local_path);
                         let _ = remove_created_copy(&local_path);
-                        Err("新谱面未能保存，请重试".into())
+                        Err("The new chart couldn't be saved; try again".into())
                     }
                 }
             }
-            Err(_) => Err("谱面库操作失败，请检查谱面文件是否完整后重试".into()),
+            Err(_) => Err("Chart library operation failed; check the chart files are intact and try again".into()),
         };
         host.complete_library(&id, reply);
     }
@@ -251,10 +251,10 @@ fn copy_name<'a>(name: &str, existing: impl Iterator<Item = &'a str>) -> String 
         stem = base;
     }
     let names: std::collections::HashSet<_> = existing.collect();
-    let mut candidate = format!("{stem}（RPEN 编辑副本）");
+    let mut candidate = format!("{stem} (RPEN editor copy)");
     let mut number = 2;
     while names.contains(candidate.as_str()) {
-        candidate = format!("{stem}（RPEN 编辑副本 {number}）");
+        candidate = format!("{stem} (RPEN editor copy {number})");
         number += 1;
     }
     candidate

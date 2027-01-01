@@ -1,5 +1,5 @@
 
-rate = Rate
+rate = Nilai
 filter = Filter berdasarkan rating
 
 cancel = Membatalkan

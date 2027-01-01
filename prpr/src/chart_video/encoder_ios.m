@@ -46,7 +46,7 @@ void *phira_video_open(const char *out, const char *soundtrack, uint32_t width, 
         NSError *cause = nil;
         AVAssetWriter *writer = [[AVAssetWriter alloc] initWithURL:outputURL fileType:AVFileTypeMPEG4 error:&cause];
         if (!writer) {
-            report(error, cause, @"无法创建 MP4");
+            report(error, cause, @"Couldn't create the MP4");
             return NULL;
         }
         NSDictionary *videoSettings = @{
@@ -55,7 +55,7 @@ void *phira_video_open(const char *out, const char *soundtrack, uint32_t width, 
             AVVideoHeightKey: @(height),
         };
         if (![writer canApplyOutputSettings:videoSettings forMediaType:AVMediaTypeVideo]) {
-            report(error, nil, @"设备无法按所选分辨率编码 H.264");
+            report(error, nil, @"This device can't encode H.264 at the selected resolution");
             return NULL;
         }
         AVAssetWriterInput *video = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:videoSettings];
@@ -68,7 +68,7 @@ void *phira_video_open(const char *out, const char *soundtrack, uint32_t width, 
         AVURLAsset *asset = [AVURLAsset URLAssetWithURL:fileURL(soundtrack) options:nil];
         AVAssetTrack *track = [asset tracksWithMediaType:AVMediaTypeAudio].firstObject;
         if (!track) {
-            report(error, nil, @"无法读取混合音轨");
+            report(error, nil, @"Couldn't read the mixed audio track");
             return NULL;
         }
         AVAssetReader *reader = [[AVAssetReader alloc] initWithAsset:asset error:&cause];
@@ -81,7 +81,7 @@ void *phira_video_open(const char *out, const char *soundtrack, uint32_t width, 
             AVEncoderBitRateKey: @192000,
         }];
         if (!reader || ![reader canAddOutput:pcm] || ![writer canAddInput:video] || ![writer canAddInput:audio]) {
-            report(error, cause, @"无法创建视频或音频轨道");
+            report(error, cause, @"Couldn't create the video or audio track");
             return NULL;
         }
         [reader addOutput:pcm];
@@ -90,7 +90,7 @@ void *phira_video_open(const char *out, const char *soundtrack, uint32_t width, 
         writer.shouldOptimizeForNetworkUse = YES;
         if (![reader startReading] || ![writer startWriting]) {
             [reader cancelReading];
-            report(error, writer.error ?: reader.error, @"无法启动视频编码");
+            report(error, writer.error ?: reader.error, @"Couldn't start video encoding");
             return NULL;
         }
         [writer startSessionAtSourceTime:kCMTimeZero];
@@ -133,18 +133,18 @@ bool phira_video_write(void *handle, const uint8_t *rgba, char **error) {
     @autoreleasepool {
         PhiraVideoEncoder *encoder = (__bridge PhiraVideoEncoder *)handle;
         if (!waitForInput(encoder.video, encoder.writer)) {
-            report(error, encoder.writer.error, @"等待视频编码器超时");
+            report(error, encoder.writer.error, @"Timed out waiting for the video encoder");
             return false;
         }
         CVPixelBufferRef buffer = NULL;
         CVPixelBufferPoolRef pool = encoder.pixels.pixelBufferPool;
         if (!pool || CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &buffer) != kCVReturnSuccess) {
-            report(error, encoder.writer.error, @"无法分配视频帧");
+            report(error, encoder.writer.error, @"Couldn't allocate a video frame");
             return false;
         }
         if (CVPixelBufferLockBaseAddress(buffer, 0) != kCVReturnSuccess) {
             CVPixelBufferRelease(buffer);
-            report(error, nil, @"无法写入视频帧");
+            report(error, nil, @"Couldn't write the video frame");
             return false;
         }
         uint8_t *target = CVPixelBufferGetBaseAddress(buffer);
@@ -164,7 +164,7 @@ bool phira_video_write(void *handle, const uint8_t *rgba, char **error) {
             withPresentationTime:CMTimeMake(encoder.frame, encoder.fps)];
         CVPixelBufferRelease(buffer);
         if (!written) {
-            report(error, encoder.writer.error, @"视频帧编码失败");
+            report(error, encoder.writer.error, @"Failed to encode the video frame");
             return false;
         }
         ++encoder.frame;
@@ -176,13 +176,13 @@ bool phira_video_finish(void *handle, char **error) {
     @autoreleasepool {
         PhiraVideoEncoder *encoder = (__bridge PhiraVideoEncoder *)handle;
         if (encoder.writer.status != AVAssetWriterStatusWriting) {
-            report(error, encoder.writer.error, @"视频编码已中断");
+            report(error, encoder.writer.error, @"Video encoding was interrupted");
             return false;
         }
         [encoder.video markAsFinished];
         if (dispatch_group_wait(encoder.audioDone, dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC)) ||
             encoder.reader.status != AVAssetReaderStatusCompleted || encoder.writer.status != AVAssetWriterStatusWriting) {
-            report(error, encoder.writer.error ?: encoder.reader.error, @"音轨编码未完成");
+            report(error, encoder.writer.error ?: encoder.reader.error, @"Audio track encoding didn't finish");
             return false;
         }
         [encoder.writer endSessionAtSourceTime:CMTimeMake(encoder.frame, encoder.fps)];
@@ -190,7 +190,7 @@ bool phira_video_finish(void *handle, char **error) {
         [encoder.writer finishWritingWithCompletionHandler:^{ dispatch_semaphore_signal(done); }];
         if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC)) ||
             encoder.writer.status != AVAssetWriterStatusCompleted) {
-            report(error, encoder.writer.error, @"封装 MP4 未完成");
+            report(error, encoder.writer.error, @"MP4 muxing didn't finish");
             return false;
         }
         return true;

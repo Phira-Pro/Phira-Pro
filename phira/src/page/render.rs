@@ -84,8 +84,8 @@ fn publish_output(path: PathBuf) -> String {
                 let _ = std::fs::remove_file(&path);
                 saved
             }
-            Ok(_) => format!("{}（未能复制到下载目录，文件留在应用缓存里）", pretty_path(&path)),
-            Err(err) => format!("{}（保存到下载目录失败：{err:#}）", pretty_path(&path)),
+            Ok(_) => format!("{} (couldn't copy to Downloads; the file stays in the app cache)", pretty_path(&path)),
+            Err(err) => format!("{} (failed to save to Downloads: {err:#})", pretty_path(&path)),
         }
     }
     #[cfg(not(target_os = "android"))]

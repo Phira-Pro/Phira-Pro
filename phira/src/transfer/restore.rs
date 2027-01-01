@@ -47,7 +47,7 @@ pub fn config_restored() -> bool {
 pub fn finish_reload() {
     CONFIG_RESTORED.store(false, Ordering::Relaxed);
 }
-pub const CATEGORIES: [&str; 7] = ["谱面", "资源包", "回放与成绩", "插件", "设置与布局", "外观与字体", "其他数据"];
+pub const CATEGORIES: [&str; 7] = ["Charts", "Resource packs", "Replays and scores", "Plugins", "Settings and layout", "Appearance and fonts", "Other data"];
 #[derive(Clone, Debug)]
 pub struct Preview {
     pub files: [usize; 7],
@@ -85,11 +85,11 @@ pub fn category(path: &Path) -> usize {
     }
 }
 fn safe_path(entry: &zip::read::ZipFile<'_, std::fs::File>) -> Result<PathBuf> {
-    let path = entry.enclosed_name().context("备份包含越界路径")?;
-    anyhow::ensure!(!entry.name().contains('\\') && !entry.name().contains(':') && !entry.name().starts_with('/'), "备份路径无效");
+    let path = entry.enclosed_name().context("Backup contains an out-of-bounds path")?;
+    anyhow::ensure!(!entry.name().contains('\\') && !entry.name().contains(':') && !entry.name().starts_with('/'), "Invalid backup path");
     for component in path.components() {
         let name = component.as_os_str().to_string_lossy();
-        anyhow::ensure!(!name.ends_with(['.', ' ']), "备份路径含有不兼容的结尾字符");
+        anyhow::ensure!(!name.ends_with(['.', ' ']), "Backup path ends with an incompatible character");
         let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
         anyhow::ensure!(
             !matches!(
@@ -117,11 +117,11 @@ fn safe_path(entry: &zip::read::ZipFile<'_, std::fs::File>) -> Result<PathBuf> {
                     | "LPT8"
                     | "LPT9"
             ),
-            "备份路径包含系统保留名称"
+            "Backup path contains a reserved system name"
         );
     }
-    anyhow::ensure!(entry.unix_mode().is_none_or(|m| m & 0o170000 != 0o120000), "备份不支持符号链接");
-    anyhow::ensure!(!path.starts_with("_restore_snapshots"), "快照目录不能从备份覆盖");
+    anyhow::ensure!(entry.unix_mode().is_none_or(|m| m & 0o170000 != 0o120000), "Backups don't support symbolic links");
+    anyhow::ensure!(!path.starts_with("_restore_snapshots"), "The snapshot directory can't be overwritten from a backup");
     Ok(path)
 }
 fn check_destination(root: &Path, rel: &Path) -> Result<()> {
@@ -129,7 +129,7 @@ fn check_destination(root: &Path, rel: &Path) -> Result<()> {
     for component in rel.components() {
         path.push(component.as_os_str());
         if let Ok(meta) = std::fs::symlink_metadata(&path) {
-            anyhow::ensure!(!meta.file_type().is_symlink(), "目标包含链接，无法安全还原");
+            anyhow::ensure!(!meta.file_type().is_symlink(), "Target contains a link and can't be restored safely");
         }
     }
     Ok(())
@@ -146,7 +146,7 @@ pub fn inspect_at(src: &Path, root: &Path) -> Result<Preview> {
     for i in 0..zip.len() {
         let entry = zip.by_index(i)?;
         let path = safe_path(&entry)?;
-        anyhow::ensure!(seen.insert(path.to_string_lossy().to_lowercase()), "备份包含重复路径");
+        anyhow::ensure!(seen.insert(path.to_string_lossy().to_lowercase()), "Backup contains duplicate paths");
         if entry.is_dir() {
             continue;
         }
@@ -162,17 +162,17 @@ pub fn inspect_at(src: &Path, root: &Path) -> Result<Preview> {
         let c = category(&path);
         out.files[c] += 1;
         out.conflicts[c] += usize::from(root.join(&path).exists());
-        out.bytes = out.bytes.checked_add(entry.size()).context("备份大小溢出")?;
-        anyhow::ensure!(out.bytes <= 32 * 1024 * 1024 * 1024, "备份解压大小超过 32 GiB");
+        out.bytes = out.bytes.checked_add(entry.size()).context("Backup size overflow")?;
+        anyhow::ensure!(out.bytes <= 32 * 1024 * 1024 * 1024, "Unpacked backup exceeds 32 GiB");
     }
-    anyhow::ensure!(out.files.iter().sum::<usize>() > 0, "备份中没有数据");
+    anyhow::ensure!(out.files.iter().sum::<usize>() > 0, "No data in the backup");
     Ok(out)
 }
 pub fn inspect(src: &Path) -> Result<Preview> {
     inspect_at(src, &data_dir()?)
 }
 fn atomic_copy(src: &Path, dst: &Path) -> Result<()> {
-    let parent = dst.parent().context("目标路径无效")?;
+    let parent = dst.parent().context("Invalid target path")?;
     std::fs::create_dir_all(parent)?;
     let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
     std::io::copy(&mut std::fs::File::open(src)?, &mut tmp)?;
@@ -204,11 +204,11 @@ pub fn apply_at(src: &Path, root: &Path, options: &Options) -> Result<(u64, Path
         std::io::copy(&mut entry, &mut f)?;
         f.sync_all()?;
         if rel == Path::new("data.json") {
-            let _: crate::data::Data = serde_json::from_reader(std::fs::File::open(&dst)?).context("备份中的 data.json 无效，未更改本机数据")?;
+            let _: crate::data::Data = serde_json::from_reader(std::fs::File::open(&dst)?).context("data.json in the backup is invalid; local data was not changed")?;
         }
         paths.push(rel);
     }
-    anyhow::ensure!(!paths.is_empty(), "所选内容没有需要还原的文件（可调整同名文件处理方式）");
+    anyhow::ensure!(!paths.is_empty(), "Nothing in the selection needs restoring (you can change how same-name files are handled)");
     for rel in &paths {
         if root.join(rel).exists() {
             let dst = old.join(rel);
@@ -244,7 +244,7 @@ pub fn apply_at(src: &Path, root: &Path, options: &Options) -> Result<(u64, Path
                     rollback_errors.push(format!("{e:#}"));
                 }
             }
-            anyhow::bail!("还原中断，已尝试恢复原文件：{err:#} {}", rollback_errors.join("; "));
+            anyhow::bail!("Restore interrupted; attempted to recover the original files: {err:#} {}", rollback_errors.join("; "));
         }
         applied.push(rel.clone());
     }

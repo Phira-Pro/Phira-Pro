@@ -22,7 +22,7 @@ impl RenderPage {
             .with_control_text_size(0.34)
             .with_popup_height(0.50)
             .with_options(
-                std::iter::once("自定义…".into())
+                std::iter::once("Custom…".into())
                     .chain(RESOLUTION_PRESETS.iter().map(|[width, height]| format!("{width} × {height}")))
                     .collect(),
             )
@@ -123,15 +123,15 @@ impl RenderPage {
         }
         #[cfg(any(target_os = "windows", target_os = "android"))]
         if self.ffmpeg.path().is_none() {
-            show_message("请先在输出页安装 FFmpeg，并等待检测完成");
+            show_message("Install FFmpeg on the Output page and wait for the check to finish");
             self.category = settings::Category::Output;
             return Ok(());
         }
         let Some(chart) = self.chart_path() else {
-            show_message("请先选择谱面");
+            show_message("Choose a chart first");
             return Ok(());
         };
-        let out = self.output_path().context("无法生成视频文件名")?;
+        let out = self.output_path().context("Couldn't generate the video file name")?;
         let options = self.options()?;
         options.validate()?;
         self.job = Job::Loading(if let Some(path) = self.replay.as_ref().map(|replay| replay.path.clone()) {
@@ -159,12 +159,12 @@ impl RenderPage {
             }
             Kind::Folder => {
                 #[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
-                if let Some(path) = rfd::FileDialog::new().set_title("选择视频输出目录").pick_folder() {
+                if let Some(path) = rfd::FileDialog::new().set_title("Choose the video output folder").pick_folder() {
                     self.prefs.out_dir = path.display().to_string();
                     self.changed();
                 }
                 #[cfg(any(target_os = "android", target_os = "ios", target_env = "ohos"))]
-                show_message("此平台使用默认视频输出目录");
+                show_message("This platform uses the default video output folder");
             }
             Kind::Avatar => request_file("render-avatar"),
             Kind::Font => request_file("render-font"),
@@ -245,7 +245,7 @@ impl Page for RenderPage {
     }
 
     fn label(&self) -> Cow<'static, str> {
-        "谱面渲染".into()
+        "Chart rendering".into()
     }
     fn can_play_bgm(&self) -> bool {
         !self.busy()
@@ -280,8 +280,8 @@ impl Page for RenderPage {
                     request_input(
                         format!("video-field-{}", settings::Field::Resolution as usize),
                         inputbox::InputBox::new()
-                            .title("自定义分辨率")
-                            .prompt("按宽×高输入像素尺寸")
+                            .title("Custom resolution")
+                            .prompt("Enter pixel dimensions as width×height")
                             .default_text(self.prefs.resolution_text()),
                     );
                 }
@@ -316,7 +316,7 @@ impl Page for RenderPage {
                             self.changed();
                         }
                         Err(err) => {
-                            show_message(format!("设置未保存：{err}"));
+                            show_message(format!("Settings not saved: {err}"));
                         }
                     }
                 }
@@ -394,7 +394,7 @@ impl Page for RenderPage {
         }
         if self.open.touch(touch, t) {
             #[cfg(target_os = "ios")]
-            show_message("可在「文件 → 我的 iPhone / iPad → Phira Pro → render」找到导出的视频");
+            show_message("Exported videos are in Files → On My iPhone / iPad → Phira Pro → render");
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {
                 let path = self.out_dir();
@@ -419,7 +419,7 @@ impl Page for RenderPage {
             for (i, button) in self.fields.iter_mut().enumerate() {
                 if button.touch(touch, t) {
                     if let Err(err) = self.activate_field(settings::FIELDS[i]) {
-                        show_message(format!("设置未保存：{err}"));
+                        show_message(format!("Settings not saved: {err}"));
                     }
                     return Ok(true);
                 }

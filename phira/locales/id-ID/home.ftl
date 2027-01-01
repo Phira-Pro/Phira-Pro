@@ -1,5 +1,5 @@
-play = Play
-event = Event
+play = Main
+event = Acara
 respack = Respack
 not-opened = Belum tersedia
 not-logged-in = Belum log in
@@ -12,3 +12,7 @@ update-desc =
 update-ignore = Abaikan versi ini
 update-go = memperbarui
 change-char = Ubah karakter
+
+music-loading = Memuat musik…
+music-empty = Tidak ada musik lokal yang bisa diputar
+music-muted = Bisu; tekan putar untuk mengembalikan suara

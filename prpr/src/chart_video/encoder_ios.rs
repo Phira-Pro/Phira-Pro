@@ -18,9 +18,9 @@ fn result<T>(value: Option<T>, message: *mut c_char) -> Result<T> {
     if !message.is_null() {
         let message_text = unsafe { CStr::from_ptr(message) }.to_string_lossy().into_owned();
         unsafe { libc::free(message.cast()) };
-        return Err(anyhow!("系统视频编码失败：{message_text}"));
+        return Err(anyhow!("System video encoding failed: {message_text}"));
     }
-    value.ok_or_else(|| anyhow!("系统视频编码失败"))
+    value.ok_or_else(|| anyhow!("System video encoding failed"))
 }
 
 impl Encoder {
@@ -39,7 +39,7 @@ impl Encoder {
     }
 
     pub fn write(&mut self, bytes: &[u8]) -> Result<()> {
-        ensure!(bytes.len() == self.frame_bytes, "视频帧尺寸无效");
+        ensure!(bytes.len() == self.frame_bytes, "Invalid video frame size");
         let mut error = null_mut();
         let ok = unsafe { phira_video_write(self.handle.as_ptr(), bytes.as_ptr(), &mut error) };
         result(ok.then_some(()), error)

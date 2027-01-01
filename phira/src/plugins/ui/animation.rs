@@ -54,10 +54,10 @@ pub(super) struct Animation {
 
 impl Animation {
     fn validate(&self) -> Result<()> {
-        ensure!(!self.key.trim().is_empty() && self.key.len() <= 96, "动画 key 需要 1–96 字节");
-        ensure!((0.016..=120.).contains(&self.duration) && (0.0..=30.).contains(&self.delay), "动画时间超出范围");
+        ensure!(!self.key.trim().is_empty() && self.key.len() <= 96, "Animation key must be 1–96 bytes");
+        ensure!((0.016..=120.).contains(&self.duration) && (0.0..=30.).contains(&self.delay), "Animation timing is out of range");
         for [dx, dy, scale, a] in [self.from, self.to] {
-            ensure!(dx.abs() <= 4. && dy.abs() <= 4. && (0.01..=4.).contains(&scale) && (0.0..=1.).contains(&a), "动画位移、缩放或透明度超出范围");
+            ensure!(dx.abs() <= 4. && dy.abs() <= 4. && (0.01..=4.).contains(&scale) && (0.0..=1.).contains(&a), "Animation offset, scale, or alpha is out of range");
         }
         Ok(())
     }

@@ -19,27 +19,27 @@ pub(crate) struct Images(BTreeMap<String, Image>);
 impl Images {
     pub fn decode(assets: &Value) -> Result<Self> {
         if let Some(data) = assets.get("ui") {
-            ensure!(data.is_object() && serde_json::to_vec(data)?.len() <= 16384, "assets.ui 必须是 16 KiB 以内的对象");
+            ensure!(data.is_object() && serde_json::to_vec(data)?.len() <= 16384, "assets.ui must be an object within 16 KiB");
         }
         let mut result = Self::default();
         let Some(images) = assets.get("uiImages") else { return Ok(result) };
-        let images = images.as_object().context("uiImages 必须是图片名称到 PNG Base64 的映射")?;
-        ensure!(images.len() <= 16, "uiImages 最多 16 张图片");
+        let images = images.as_object().context("uiImages must map image names to PNG Base64 strings")?;
+        ensure!(images.len() <= 16, "uiImages supports at most 16 images");
         let mut pixels = 0;
         for (key, source) in images {
-            ensure!(!key.is_empty() && key.len() <= 64 && !key.starts_with("icon:"), "uiImages 名称无效");
+            ensure!(!key.is_empty() && key.len() <= 64 && !key.starts_with("icon:"), "Invalid uiImages name");
             let bytes = STANDARD
-                .decode(source.as_str().context("PNG 必须使用 Base64 字符串")?)
-                .context("无效的 Base64")?;
+                .decode(source.as_str().context("PNG must be a Base64 string")?)
+                .context("Invalid Base64")?;
             let mut reader = ImageReader::with_format(Cursor::new(bytes), ImageFormat::Png);
             let mut limits = Limits::default();
             limits.max_image_width = Some(1024);
             limits.max_image_height = Some(1024);
             limits.max_alloc = Some(16 << 20);
             reader.limits(limits);
-            let image = reader.decode().with_context(|| format!("无效或过大的 PNG：{key}"))?.into_rgba8();
+            let image = reader.decode().with_context(|| format!("Invalid or oversized PNG: {key}"))?.into_rgba8();
             pixels += image.width() * image.height();
-            ensure!(pixels <= 1024 * 1024, "uiImages 总像素超过 1048576");
+            ensure!(pixels <= 1024 * 1024, "uiImages total pixels exceed 1048576");
             result.0.insert(key.clone(), Image::Pixels(image));
         }
         Ok(result)

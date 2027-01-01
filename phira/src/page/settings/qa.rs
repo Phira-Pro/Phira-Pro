@@ -228,7 +228,7 @@ pub(super) fn render_regression(painter: &mut TextPainter) {
                 .unwrap();
         }
         match general.next_page().unwrap() {
-            NextPage::Overlay(page) => assert_eq!(page.label(), "插件管理"),
+            NextPage::Overlay(page) => assert_eq!(page.label(), "Plugin management"),
             _ => panic!("general entry must open plugin manager"),
         }
 

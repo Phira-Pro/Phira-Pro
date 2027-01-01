@@ -56,7 +56,7 @@ fn pictures() -> Result<PathBuf> {
     };
     let mut ptr = std::ptr::null_mut();
     let status = unsafe { SHGetKnownFolderPath(&id, 0, std::ptr::null_mut(), &mut ptr) };
-    anyhow::ensure!(status >= 0 && !ptr.is_null(), "无法取得系统图片目录");
+    anyhow::ensure!(status >= 0 && !ptr.is_null(), "Couldn't access the system picture directory");
     let mut len = 0;
     unsafe {
         while *ptr.add(len) != 0 {
@@ -75,16 +75,16 @@ fn save(path: &Path) -> Result<String> {
     #[cfg(not(target_os = "windows"))]
     let directory = std::env::var_os("HOME")
         .map(PathBuf::from)
-        .context("无法取得图片目录")?
+        .context("Couldn't access the picture directory")?
         .join("Pictures/Phira Pro");
     save_to(path, &directory)
 }
 pub(super) fn save_to(path: &Path, directory: &Path) -> Result<String> {
     use std::io::Write;
     let bytes = std::fs::read(path)?;
-    anyhow::ensure!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"), "需要有效的 PNG 图片");
+    anyhow::ensure!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"), "A valid PNG image is required");
     std::fs::create_dir_all(directory)?;
-    let stem = path.file_stem().context("图片名称无效")?.to_string_lossy();
+    let stem = path.file_stem().context("Invalid image name")?.to_string_lossy();
     for n in 0..1000 {
         let target = directory.join(if n == 0 { format!("{stem}.png") } else { format!("{stem}-{n}.png") });
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&target) {
@@ -94,13 +94,13 @@ pub(super) fn save_to(path: &Path, directory: &Path) -> Result<String> {
                     let _ = std::fs::remove_file(&target);
                     return Err(e.into());
                 }
-                return Ok(format!("图片已保存到 {}", target.display()));
+                return Ok(format!("Image saved to {}", target.display()));
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e.into()),
         }
     }
-    anyhow::bail!("图片名称重复过多")
+    anyhow::bail!("Too many duplicate image names")
 }
 
 #[cfg(test)]
@@ -130,7 +130,7 @@ fn save(path: &Path) -> Result<String> {
         vm::JavaVM,
     };
     let result = JavaVM::singleton()
-        .context("Android Java VM 不可用")?
+        .context("Android Java VM unavailable")?
         .attach_current_thread(|env| -> jni::errors::Result<String> {
             let activity = unsafe { JObject::from_raw(env, ndk_context::android_context().context() as _) };
             let source = env.new_string(path.to_string_lossy().as_ref())?;
@@ -148,7 +148,7 @@ fn save(path: &Path) -> Result<String> {
     if let Some(error) = result.strip_prefix("ERROR:") {
         anyhow::bail!("{error}");
     }
-    Ok("图片已保存到相册 Phira Pro".into())
+    Ok("Image saved to the Phira Pro album".into())
 }
 #[cfg(target_os = "ios")]
 mod ios;

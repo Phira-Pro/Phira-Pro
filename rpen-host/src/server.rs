@@ -48,11 +48,11 @@ pub struct EditorHost {
 }
 impl EditorHost {
     pub fn start(assets: PathBuf, data: PathBuf) -> Result<Self> {
-        ensure!(assets.join("index.html").is_file(), "RPEN 离线资源缺失，请重新安装完整程序包");
+        ensure!(assets.join("index.html").is_file(), "RPEN offline assets are missing; reinstall the full package");
         let assets = assets.canonicalize()?;
         fs::create_dir_all(&data)?;
         let store = Store::new(data.join("store"))?;
-        let server = Server::http((Ipv4Addr::LOCALHOST, 0)).map_err(|_| anyhow::anyhow!("无法启动本地编辑器服务"))?;
+        let server = Server::http((Ipv4Addr::LOCALHOST, 0)).map_err(|_| anyhow::anyhow!("Couldn't start the local editor service"))?;
         let address = server.server_addr().to_ip().context("Missing editor service address")?;
         let origin = format!("http://{address}");
         let token = Uuid::new_v4().to_string();
@@ -139,7 +139,7 @@ impl Service {
             Err(error) => {
                 let conflict = error.to_string().contains("ProjectConflictError");
                 let linked = error.chain().any(|e| e.to_string().contains("LinkedAssetUnavailable"));
-                (400,"application/json",serde_json::to_vec(&json!({"ok":false,"error":{"name":if conflict{"ProjectConflictError"}else if linked{"LinkedAssetUnavailable"}else{"EditorStorageError"},"message":if conflict{"工程已有新版本，请重新打开后保存"}else if linked{"关联的 RPE 素材已移动、被修改或无法读取，请恢复原目录或重新关联后再打开工程"}else{"编辑器请求失败，数据未确认保存"}}})).unwrap())
+                (400,"application/json",serde_json::to_vec(&json!({"ok":false,"error":{"name":if conflict{"ProjectConflictError"}else if linked{"LinkedAssetUnavailable"}else{"EditorStorageError"},"message":if conflict{"The project has a newer version; reopen it before saving"}else if linked{"The linked RPE assets were moved, changed, or can't be read; restore the folder or link it again before opening the project"}else{"Editor request failed; the data wasn't confirmed saved"}}})).unwrap())
             }
         };
         let response = Response::from_data(bytes)
@@ -218,7 +218,7 @@ impl Service {
             };
             let id = self.shared.library.lock().unwrap().begin()?;
             if let Err(error) = self.sender.try_send(EditorEvent::Library { id: id.clone(), request: action, bytes }) {
-                self.shared.library.lock().unwrap().complete(&id, Err("谱面库忙，请稍后重试".into()));
+                self.shared.library.lock().unwrap().complete(&id, Err("Chart library is busy; try again shortly".into()));
                 return Err(error.into());
             }
             return json_response(json!({"ok":true,"id":id}));

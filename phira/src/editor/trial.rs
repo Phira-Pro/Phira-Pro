@@ -89,7 +89,7 @@ impl Scene for Trial {
         self.game.render(tm, ui)?;
         let r = ui.content_rect();
         self.button
-            .render_text(ui, Rect::new(r.right() - 0.47, r.y + 0.015, 0.44, 0.075), tm.real_time() as f32, "返回编辑器", 0.34, false);
+            .render_text(ui, Rect::new(r.right() - 0.47, r.y + 0.015, 0.44, 0.075), tm.real_time() as f32, "Back to editor", 0.34, false);
         Ok(())
     }
     fn next_scene(&mut self, tm: &mut TimeManager) -> NextScene {

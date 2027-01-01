@@ -7,7 +7,7 @@ pub enum Action { Hit, Pause, Backward, Forward, Exit, Disabled }
 impl Action {
     pub const ALL: [Self; 6] = [Self::Hit, Self::Pause, Self::Backward, Self::Forward, Self::Exit, Self::Disabled];
     pub fn label(self) -> &'static str {
-        match self { Self::Hit => "音符判定", Self::Pause => "暂停或继续", Self::Backward => "后退 1 秒", Self::Forward => "前进 5 秒", Self::Exit => "退出游玩", Self::Disabled => "禁用" }
+        match self { Self::Hit => "Note judgement", Self::Pause => "Pause or resume", Self::Backward => "Back 1 second", Self::Forward => "Forward 5 seconds", Self::Exit => "Exit gameplay", Self::Disabled => "Disabled" }
     }
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

@@ -342,19 +342,19 @@ impl Panel {
                                 self.number(ui, t, id, label, value, step, min, max, display, &mut y);
                             }
                         }
-                        if self.section(ui, t, "analysis", "谱面分析与回放", &mut y) {
-                            for (i, label) in ["密度与失误时间轴", "双回放对照", "单音符判定详情"].iter().enumerate() {
+                        if self.section(ui, t, "analysis", "Chart analysis and replays", &mut y) {
+                            for (i, label) in ["Density and miss timeline", "Dual replay comparison", "Single-note judgement detail"].iter().enumerate() {
                                 self.button(ui, t, &format!("practice_tool_{i}"), *label, Rect::new(0., y, 1.64, 0.084), false, Action::External(i));
                                 y += 0.105;
                             }
                         }
-                        if self.section(ui, t, "adaptive", "达标晋级练习", &mut y) {
-                            self.switch(ui, t, "practice_adaptive", "达标后提速", p.adaptive.enabled, &mut y);
+                        if self.section(ui, t, "adaptive", "Progression practice", &mut y) {
+                            self.switch(ui, t, "practice_adaptive", "Speed up when you pass", p.adaptive.enabled, &mut y);
                             self.number(
                                 ui,
                                 t,
                                 "practice_target_accuracy",
-                                "目标准度",
+                                "Target accuracy",
                                 p.adaptive.accuracy,
                                 0.01,
                                 0.,
@@ -366,7 +366,7 @@ impl Panel {
                                 ui,
                                 t,
                                 "practice_consecutive",
-                                "连续达标轮数",
+                                "Consecutive pass rounds",
                                 p.adaptive.consecutive as f32,
                                 1.,
                                 1.,
@@ -374,9 +374,9 @@ impl Panel {
                                 p.adaptive.consecutive.to_string(),
                                 &mut y,
                             );
-                            self.switch(ui, t, "practice_goal_fc", "同时要求全连", p.adaptive.full_combo, &mut y);
-                            self.switch(ui, t, "practice_goal_drop", "未达标时降低一档", p.adaptive.lower_on_failure, &mut y);
-                            ui.text("使用变速练习的起始倍速、每档增幅及原版速度滑条设置的目标倍速。")
+                            self.switch(ui, t, "practice_goal_fc", "Also require a full combo", p.adaptive.full_combo, &mut y);
+                            self.switch(ui, t, "practice_goal_drop", "Drop a step when you fail", p.adaptive.lower_on_failure, &mut y);
+                            ui.text("Uses the speed practice's starting rate, per-step increase, and the target rate set by the original speed slider.")
                                 .pos(0.02, y)
                                 .size(0.30)
                                 .max_width(1.6)

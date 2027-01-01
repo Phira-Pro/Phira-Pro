@@ -47,7 +47,7 @@ impl Preview {
                 match result {
                     Ok((id, renderer)) if bridge.position(&id).is_some() => self.renderer = Some((id, renderer)),
                     Ok(_) => {},
-                    Err(error) => bridge.fail(&self.loading_id, format!("原生预览加载失败：{error:#}")),
+                    Err(error) => bridge.fail(&self.loading_id, format!("Native preview failed to load: {error:#}")),
                 }
             }
         }
@@ -62,7 +62,7 @@ impl Preview {
         macroquad::prelude::pop_camera_state();
         match result {
             Ok(()) => { let options = renderer.options(); bridge.publish(id, options.width, options.height, renderer.frame_bytes()); self.last = Some(position); }
-            Err(error) => { bridge.fail(id, format!("原生预览绘制失败：{error:#}")); self.renderer = None; }
+            Err(error) => { bridge.fail(id, format!("Native preview failed to draw: {error:#}")); self.renderer = None; }
         }
     }
 }

@@ -590,7 +590,7 @@ impl Page for HomePage {
             History => Box::new(super::HistoryPage::new()),
             Replays => Box::new(super::replays::ReplayManager::new(None, false)),
             Plugins => Box::new(super::plugins::PluginManager::new()),
-            _ => bail!("该导航操作由菜单宿主处理"),
+            _ => bail!("This navigation action is handled by the menu host"),
         };
         self.next_page = Some(NextPage::Overlay(page));
         Ok(())
@@ -642,7 +642,7 @@ impl Page for HomePage {
                         self.sf
                             .goto(t, crate::scene::SongScene::new(item, Some(path), self.icons.clone(), s.icons.clone(), Default::default()));
                     } else {
-                        prpr::scene::show_message("当前歌曲的本地谱面已被移除，请刷新谱面库").warn();
+                        prpr::scene::show_message("The local chart for the current song was removed; refresh the chart library").warn();
                     }
                 }
                 return Ok(true);
@@ -918,7 +918,7 @@ impl Page for HomePage {
                         if get_data().ignored_pro_release.as_deref() != Some(ver.tag_name.as_str()) {
                             Dialog::plain(
                                 tl!("update", "version" => ver.tag_name.trim_start_matches('v').to_string()),
-                                tl!("update-desc", "date" => ver.published_at.as_deref().unwrap_or("").get(..10).unwrap_or("").to_string(), "desc" => ver.body.as_deref().unwrap_or("新版本已发布")),
+                                tl!("update-desc", "date" => ver.published_at.as_deref().unwrap_or("").get(..10).unwrap_or("").to_string(), "desc" => ver.body.as_deref().unwrap_or("A new version is out")),
                             )
                             .buttons(vec![
                                 ttl!("cancel").into_owned(),
@@ -1245,11 +1245,11 @@ mod character_tests {
     fn local_edits_survive_saved_data_reload_and_a_different_remote_character() {
         let mut data = Data::default();
         let mut character = Character::default();
-        edit_character(&mut character, &mut data, "character-name", "自定义名称".into());
+        edit_character(&mut character, &mut data, "character-name", "Custom name".into());
         edit_character(&mut character, &mut data, "character-name-en", "Local name".into());
         edit_character(&mut character, &mut data, "character-artist", "Artist".into());
         edit_character(&mut character, &mut data, "character-designer", "Designer".into());
-        edit_character(&mut character, &mut data, "character-intro", "第一行\n第二行".into());
+        edit_character(&mut character, &mut data, "character-intro", "First line\nSecond line".into());
 
         let restored: Data = serde_json::from_str(&serde_json::to_string(&data).unwrap()).unwrap();
         let mut remote = Character::default();
@@ -1257,10 +1257,10 @@ mod character_tests {
         remote.intro = "Remote introduction".into();
         let displayed = displayed_character(&restored, Some(remote), true);
         assert_eq!(displayed.id, "new_character");
-        assert_eq!(displayed.name, "自定义名称");
+        assert_eq!(displayed.name, "Custom name");
         assert_eq!(displayed.name_en_override.as_deref(), Some("Local name"));
         assert_eq!(displayed.artist, "Artist");
         assert_eq!(displayed.designer, "Designer");
-        assert_eq!(displayed.intro, "第一行\n第二行");
+        assert_eq!(displayed.intro, "First line\nSecond line");
     }
 }

@@ -10,12 +10,12 @@ use std::{
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
 
 fn read(path: &Path) -> Result<Vec<u8>> {
-    let file = File::open(path).context("读取字体失败")?;
+    let file = File::open(path).context("Failed to read the font")?;
     let size = file.metadata()?.len();
-    anyhow::ensure!(size > 0 && size <= MAX_BYTES, "字体文件为空或超过 32 MB");
+    anyhow::ensure!(size > 0 && size <= MAX_BYTES, "The font file is empty or over 32 MB");
     let mut bytes = Vec::with_capacity(size as usize);
     file.take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
-    anyhow::ensure!(!bytes.is_empty() && bytes.len() as u64 <= MAX_BYTES, "字体文件为空或超过 32 MB");
+    anyhow::ensure!(!bytes.is_empty() && bytes.len() as u64 <= MAX_BYTES, "The font file is empty or over 32 MB");
     Ok(bytes)
 }
 
@@ -26,13 +26,13 @@ pub fn load(path: &Path) -> Result<FontArc> {
 pub fn import(source: &Path, destination: &Path) -> Result<()> {
     let bytes = read(source)?;
     parse_font(bytes.clone())?;
-    let parent = destination.parent().context("字体保存路径无效")?;
-    let mut staging = tempfile::NamedTempFile::new_in(parent).context("创建字体临时文件失败")?;
+    let parent = destination.parent().context("Invalid font save path")?;
+    let mut staging = tempfile::NamedTempFile::new_in(parent).context("Failed to create the font temp file")?;
     staging.write_all(&bytes)?;
     staging.as_file().sync_all()?;
     // persist replaces on Windows as well; a failed write never damages the
     // current font. TempFile cleanup also covers all earlier error paths.
-    staging.persist(destination).map_err(|e| e.error).context("保存字体失败")?;
+    staging.persist(destination).map_err(|e| e.error).context("Failed to save the font")?;
     Ok(())
 }
 
@@ -40,7 +40,7 @@ pub fn reset(path: &Path) -> Result<()> {
     match std::fs::remove_file(path) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e).context("恢复默认字体失败"),
+        Err(e) => Err(e).context("Failed to restore the default font"),
     }
 }
 

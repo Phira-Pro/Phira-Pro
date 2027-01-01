@@ -232,12 +232,12 @@ async fn download_one(entity: &Chart) -> Result<LocalChart> {
             // 列表扫描到下载之间可能有一段时间，刷新一次谱面元数据以获得新文件地址。
             let refreshed = Client::fetch::<Chart>(id)
                 .await
-                .with_context(|| format!("刷新谱面 {} 文件地址失败（首次下载错误：{first_error:#}）", entity.name))?;
+                .with_context(|| format!("Failed to refresh the file URL for chart {} (first download error: {first_error:#})", entity.name))?;
             refreshed
                 .file
                 .fetch()
                 .await
-                .with_context(|| format!("下载 {} 失败；使用更新后的文件地址仍失败（首次错误：{first_error:#}）", entity.name))?
+                .with_context(|| format!("Failed to download {}; the updated file URL still failed (first error: {first_error:#})", entity.name))?
         }
     };
     let parent = path.parent().unwrap();
@@ -246,7 +246,7 @@ async fn download_one(entity: &Chart) -> Result<LocalChart> {
     let dir = prpr::dir::Dir::new(staging.path())?;
     unzip_into(Cursor::new(bytes), &dir, true)?;
 
-    let mut info: ChartInfo = serde_yaml::from_reader(dir.open("info.yml")?).with_context(|| "info.yml 解析失败")?;
+    let mut info: ChartInfo = serde_yaml::from_reader(dir.open("info.yml")?).with_context(|| "Failed to parse info.yml")?;
     info.id = Some(id);
     info.created = Some(entity.created);
     info.updated = Some(entity.updated);

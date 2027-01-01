@@ -236,12 +236,12 @@ pub fn request_file(id: impl Into<String>) {
                 }
                 if method.is_null() {
                     if (**env).ExceptionCheck.unwrap()(env) != 0 { (**env).ExceptionClear.unwrap()(env); }
-                    show_error(anyhow::anyhow!("当前 Android 包缺少文件选择器，请更新完整安装包"));
+                    show_error(anyhow::anyhow!("This Android build is missing the file picker; update to the full package"));
                 } else {
                     (**env).CallVoidMethod.unwrap()(env, ctx, method);
                     if (**env).ExceptionCheck.unwrap()(env) != 0 {
                         (**env).ExceptionClear.unwrap()(env);
-                        show_error(anyhow::anyhow!("无法打开 Android 文件选择器"));
+                        show_error(anyhow::anyhow!("Couldn't open the Android file picker"));
                     }
                 }
                 (**env).PopLocalFrame.unwrap()(env, std::ptr::null_mut());
@@ -306,7 +306,7 @@ pub fn request_file(id: impl Into<String>) {
                         let need_close = unsafe { url.startAccessingSecurityScopedResource() };
 
                         let imported: Result<String> = (|| {
-                            let source = url.path().ok_or_else(|| Error::msg("所选文件没有本地路径"))?.to_string();
+                            let source = url.path().ok_or_else(|| Error::msg("The selected file has no local path"))?.to_string();
                             crate::file_import::prepare(std::path::Path::new(&source), std::path::Path::new(&NSTemporaryDirectory().to_string()))
                                 .map(|path| path.to_string_lossy().into_owned())
                                 .context(ttl!("read-file-failed"))

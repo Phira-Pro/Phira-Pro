@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Phira Pro</string>
-    <string name="import_chart">导入到 Phira Pro</string>
-    <string name="import_respack">导入到 Phira Pro（资源包）</string>
-    <string name="import_read_failed">无法读取所选文件，请检查存储权限后重试</string>
+    <string name="import_chart">Import to Phira Pro</string>
+    <string name="import_respack">Import to Phira Pro (resource pack)</string>
+    <string name="import_read_failed">Couldn\'t read the selected file; check storage permission and try again</string>
 </resources>

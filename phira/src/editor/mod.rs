@@ -43,7 +43,7 @@ impl EditorPage {
             loading: None,
             next_scene: None,
             next_page: NextPage::None,
-            status: "正在准备离线制谱器".into(),
+            status: "Preparing the offline chart editor".into(),
             initialized: false,
             trial_active: false,
             reopen: DRectButton::new(),
@@ -57,7 +57,7 @@ async fn prepare() -> Result<(EditorHost, PathBuf)> {
     let assets = root.join(format!("runtime-{}-raw-v2", env!("PHIRA_BUILD_NUMBER")));
     let manifest = assets::load("files.json")
         .await
-        .context("制谱器资源不可用，请使用包含 RPEN 制谱器的程序包")?;
+        .context("Chart editor assets aren't available; use a build that includes the RPEN chart editor")?;
     let index: serde_json::Value = serde_json::from_slice(&manifest)?;
     let names: Vec<String> = serde_json::from_value(index["files"].clone())?;
     // Comparing the manifest also detects rebuilt resources with the same build
@@ -70,7 +70,7 @@ async fn prepare() -> Result<(EditorHost, PathBuf)> {
                     && std::path::Path::new(&name)
                         .components()
                         .all(|c| matches!(c, std::path::Component::Normal(_))),
-                "无效的编辑器资源路径"
+                "Invalid editor asset path"
             );
             let bytes = assets::load(&name).await?;
             let path = assets.join(&name);
@@ -84,7 +84,7 @@ async fn prepare() -> Result<(EditorHost, PathBuf)> {
 }
 impl Page for EditorPage {
     fn label(&self) -> Cow<'static, str> {
-        "制谱工作台".into()
+        "Chart editor".into()
     }
     fn can_play_bgm(&self) -> bool {
         false
@@ -112,7 +112,7 @@ impl Page for EditorPage {
                     Ok((host, profile)) => {
                         self.prepared = Some((host, profile));
                     }
-                    Err(error) => self.status = format!("无法准备编辑器：{error}"),
+                    Err(error) => self.status = format!("Couldn't prepare the editor: {error}"),
                 }
             }
         }
@@ -122,7 +122,7 @@ impl Page for EditorPage {
                 match platform::Window::open(host.url.clone(), profile) {
                     Ok(window) => {
                         self.window = Some(window);
-                        self.status = "RPEN 编辑器已打开".into();
+                        self.status = "RPEN editor opened".into();
                     }
                     Err(error) => { self.status = error.to_string(); return Ok(()); },
                 };
@@ -141,7 +141,7 @@ impl Page for EditorPage {
                         self.next_scene = Some(NextScene::Overlay(scene));
                     }
                     Err(error) => {
-                        self.status = format!("试玩加载失败：{error}");
+                        self.status = format!("Failed to load playtest: {error}");
                         if let Some(host) = &self.host {
                             host.resume(Some(self.status.clone()));
                         }
@@ -156,7 +156,7 @@ impl Page for EditorPage {
             match event {
                 EditorEvent::Play { request, bytes } => {
                     if self.loading.is_none() && !self.trial_active {
-                        self.status = "正在加载试玩快照".into();
+                        self.status = "Loading playtest snapshot".into();
                         self.host.as_ref().unwrap().playing();
                         if let Some(window) = &self.window {
                             window.visible(false);
@@ -185,7 +185,7 @@ impl Page for EditorPage {
     fn resume(&mut self) -> Result<()> {
         if self.trial_active {
             self.trial_active = false;
-            self.status = "已返回制谱工作台".into();
+            self.status = "Back to the chart editor".into();
             if let Some(host) = &self.host {
                 host.resume(None);
             }
@@ -229,16 +229,16 @@ impl Page for EditorPage {
         let t = s.t;
         s.render_fader(ui, |ui| {
             let r = ui.content_rect();
-            ui.text("RPEN 制谱工作台").pos(r.x + 0.04, r.y + 0.04).size(0.7).draw();
+            ui.text("RPEN chart editor").pos(r.x + 0.04, r.y + 0.04).size(0.7).draw();
             ui.text(&self.status).pos(r.x + 0.04, r.y + 0.17).size(0.42).max_width(r.w - 0.08).draw();
-            ui.text("工程、素材和扩展保存在独立编辑器目录中。试玩结束后返回原编辑位置。")
+            ui.text("Projects, assets, and extensions are stored in a separate editor folder. After a playtest you return to where you were editing.")
                 .pos(r.x + 0.04, r.y + 0.27)
                 .size(0.36)
                 .max_width(r.w - 0.08)
                 .draw();
             if !self.trial_active {
                 self.reopen
-                    .render_text(ui, Rect::new(r.x + 0.04, r.y + 0.4, 0.5, 0.1), t, if self.window.is_some() { "回到编辑器" } else { "重新打开" }, 0.42, false);
+                    .render_text(ui, Rect::new(r.x + 0.04, r.y + 0.4, 0.5, 0.1), t, if self.window.is_some() { "Back to editor" } else { "Reopen" }, 0.42, false);
             }
         });
         Ok(())

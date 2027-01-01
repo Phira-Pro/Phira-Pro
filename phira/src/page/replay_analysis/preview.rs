@@ -96,10 +96,10 @@ impl Preview {
         ui.fill_rect(ui.screen_rect(), semi_black(0.76));
         let window = ui.screen_rect().feather(-0.065);
         ui.fill_path(&window.rounded(0.015), Color::from_rgba(20, 28, 39, 255));
-        ui.text("PRCA 分析结果").pos(window.x + 0.035, window.y + 0.026).size(0.46).draw();
+        ui.text("PRCA analysis result").pos(window.x + 0.035, window.y + 0.026).size(0.46).draw();
         let bh = 0.065;
         let bw = 0.15;
-        for (i, label) in [(0, "关闭"), (1, "缩小"), (2, "放大"), (3, "适应窗口")] {
+        for (i, label) in [(0, "Close"), (1, "Zoom out"), (2, "Zoom in"), (3, "Fit to window")] {
             let col = match i {
                 0 => 3,
                 1 => 0,
@@ -136,7 +136,7 @@ impl Preview {
             ui,
             Rect::new(window.center().x - 0.25, window.bottom() - 0.105, 0.5, 0.075),
             t,
-            if saving { "保存中…" } else { "保存图片" },
+            if saving { "Saving…" } else { "Save image" },
             0.38,
             false,
         );

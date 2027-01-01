@@ -64,7 +64,7 @@ impl Ffmpeg {
             task: Some(Task::new(async {
                 tokio::task::spawn_blocking(|| ffmpeg_candidates().into_iter().find(|path| probe(path).unwrap_or(false)))
                     .await
-                    .context("检测任务失败")
+                    .context("Probe task failed")
             })),
             progress: Arc::default(),
         }
@@ -92,20 +92,20 @@ impl Ffmpeg {
 
     pub fn description(&self) -> String {
         match &self.state {
-            State::Checking => "正在检测 FFmpeg…".into(),
-            State::Missing => "尚未找到可用的 FFmpeg。首次使用时下载，其他功能无需安装。".into(),
-            State::Ready(_) => "FFmpeg 已就绪，可以导出视频。".into(),
-            State::Failed(err) => format!("FFmpeg 安装失败：{err}。可重试下载，或自行安装后重新进入此页。"),
+            State::Checking => "Checking for FFmpeg…".into(),
+            State::Missing => "No usable FFmpeg found yet. It downloads on first use; other features don't need it.".into(),
+            State::Ready(_) => "FFmpeg is ready; you can export video.".into(),
+            State::Failed(err) => format!("FFmpeg install failed: {err}. Retry the download, or install it yourself and re-enter this page."),
             State::Installing => {
                 if self.progress.stage.load(Ordering::Relaxed) > 0 {
-                    return "正在解压并验证编码器…".into();
+                    return "Unpacking and verifying the encoder…".into();
                 }
                 let received = self.progress.received.load(Ordering::Relaxed) as f64 / 1048576.;
                 let total = self.progress.total.load(Ordering::Relaxed) as f64 / 1048576.;
                 if total > 0. {
-                    format!("正在下载 FFmpeg：{received:.1} / {total:.1} MB")
+                    format!("Downloading FFmpeg: {received:.1} / {total:.1} MB")
                 } else {
-                    format!("正在连接下载源，已下载 {received:.1} MB")
+                    format!("Connecting to the download source; {received:.1} MB downloaded")
                 }
             }
         }
@@ -113,9 +113,9 @@ impl Ffmpeg {
 
     pub fn button_label(&self) -> Option<&'static str> {
         match self.state {
-            State::Missing => Some("下载并安装 FFmpeg"),
-            State::Failed(_) => Some("重试下载"),
-            State::Installing if self.progress.stage.load(Ordering::Relaxed) == 0 => Some("取消下载"),
+            State::Missing => Some("Download and install FFmpeg"),
+            State::Failed(_) => Some("Retry download"),
+            State::Installing if self.progress.stage.load(Ordering::Relaxed) == 0 => Some("Cancel download"),
             _ => None,
         }
     }
@@ -145,7 +145,7 @@ impl Drop for Ffmpeg {
 }
 
 fn check_cancel(progress: &Progress) -> Result<()> {
-    ensure!(!progress.cancelled.load(Ordering::Relaxed), "下载已取消");
+    ensure!(!progress.cancelled.load(Ordering::Relaxed), "Download cancelled");
     Ok(())
 }
 
@@ -198,7 +198,7 @@ fn probe(path: &Path) -> Result<bool> {
 
 fn checksum(text: &str) -> Result<Vec<u8>> {
     let value = text.split_whitespace().next().unwrap_or_default();
-    ensure!(value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()), "下载源返回的校验信息无效");
+    ensure!(value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()), "The download source returned invalid checksum info");
     Ok(hex::decode(value)?)
 }
 
@@ -214,7 +214,7 @@ async fn install(progress: Arc<Progress>, executable: PathBuf) -> Result<()> {
     let expected = {
         let digest_response = client.get(CHECKSUM_URL).send().await?.error_for_status()?;
         let digest_bytes = digest_response.bytes().await?;
-        ensure!(digest_bytes.len() <= 4096, "下载源返回的校验信息过大");
+        ensure!(digest_bytes.len() <= 4096, "The download source returned oversized checksum info");
         checksum(std::str::from_utf8(&digest_bytes)?)?
     };
     #[cfg(target_os = "android")]
@@ -222,7 +222,7 @@ async fn install(progress: Arc<Progress>, executable: PathBuf) -> Result<()> {
     check_cancel(&progress)?;
     let response = client.get(DOWNLOAD_URL).send().await?.error_for_status()?;
     let total = response.content_length().unwrap_or(0);
-    ensure!(total <= MAX_DOWNLOAD, "FFmpeg 下载包超过大小限制");
+    ensure!(total <= MAX_DOWNLOAD, "FFmpeg download exceeds the size limit");
     progress.total.store(total, Ordering::Relaxed);
     let mut archive = tempfile::tempfile()?;
     let mut stream = response.bytes_stream();
@@ -230,25 +230,25 @@ async fn install(progress: Arc<Progress>, executable: PathBuf) -> Result<()> {
     let mut received = 0;
     while let Some(chunk) = stream.next().await {
         check_cancel(&progress)?;
-        let chunk = chunk.context("下载中断，请重试")?;
+        let chunk = chunk.context("Download interrupted; try again")?;
         received += chunk.len() as u64;
-        ensure!(received <= MAX_DOWNLOAD, "FFmpeg 下载包超过大小限制");
+        ensure!(received <= MAX_DOWNLOAD, "FFmpeg download exceeds the size limit");
         archive.write_all(&chunk)?;
         digest.update(&chunk);
         progress.received.store(received, Ordering::Relaxed);
     }
-    ensure!(digest.finalize().as_slice() == expected, "下载包校验失败，请重新下载");
+    ensure!(digest.finalize().as_slice() == expected, "Checksum failed; download again");
     archive.rewind()?;
     check_cancel(&progress)?;
     progress.stage.store(1, Ordering::Relaxed);
     tokio::task::spawn_blocking(move || install_archive(archive, &progress, &executable))
         .await
-        .context("安装任务失败")?
+        .context("Install task failed")?
 }
 
 fn install_archive(archive: File, progress: &Progress, executable: &Path) -> Result<()> {
-    let directory = executable.parent().context("工具目录无效")?;
-    std::fs::create_dir_all(directory).context("无法创建 FFmpeg 工具目录")?;
+    let directory = executable.parent().context("Invalid tools directory")?;
+    std::fs::create_dir_all(directory).context("Couldn't create the FFmpeg tools directory")?;
     let stage = tempfile::tempdir_in(directory)?;
     unpack(archive, stage.path())?;
     check_cancel(progress)?;
@@ -258,7 +258,7 @@ fn install_archive(archive: File, progress: &Progress, executable: &Path) -> Res
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700))?;
     }
-    ensure!(probe(&program)?, "下载的 FFmpeg 无法运行或不支持 H.264/AAC");
+    ensure!(probe(&program)?, "The downloaded FFmpeg won't run or lacks H.264/AAC support");
     check_cancel(progress)?;
     for name in ["LICENSE", "README.txt"] {
         if stage.path().join(name).is_file() {
@@ -278,22 +278,22 @@ fn install_archive(archive: File, progress: &Progress, executable: &Path) -> Res
     staged
         .persist(executable)
         .map_err(|err| err.error)
-        .context("无法保存 FFmpeg，请检查目录权限")?;
+        .context("Couldn't save FFmpeg; check directory permissions")?;
     Ok(())
 }
 
 /// 只输出固定文件名，压缩包里的目录结构不会成为本地写入路径。
 #[cfg(target_os = "windows")]
 fn unpack(archive: File, directory: &Path) -> Result<()> {
-    let mut zip = zip::ZipArchive::new(archive).context("FFmpeg 下载包不是有效的 ZIP")?;
+    let mut zip = zip::ZipArchive::new(archive).context("The FFmpeg download is not a valid ZIP")?;
     let mut found = false;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i)?;
         let Some(path) = entry.enclosed_name() else {
-            bail!("FFmpeg 下载包包含无效路径");
+            bail!("The FFmpeg download contains an invalid path");
         };
         let name = if path.ends_with(Path::new("bin").join(EXECUTABLE)) {
-            ensure!(!found, "FFmpeg 下载包包含重复的程序文件");
+            ensure!(!found, "The FFmpeg download contains duplicate binaries");
             found = true;
             EXECUTABLE
         } else if path.file_name().is_some_and(|name| name == "LICENSE") {
@@ -303,20 +303,20 @@ fn unpack(archive: File, directory: &Path) -> Result<()> {
         } else {
             continue;
         };
-        ensure!(entry.is_file() && !entry.is_symlink(), "FFmpeg 下载包包含无效文件");
+        ensure!(entry.is_file() && !entry.is_symlink(), "The FFmpeg download contains an invalid file");
         let limit = if name == EXECUTABLE { MAX_EXECUTABLE } else { 2 * 1024 * 1024 };
-        ensure!(entry.size() > 0 && entry.size() <= limit, "FFmpeg 解压文件大小无效");
+        ensure!(entry.size() > 0 && entry.size() <= limit, "Invalid size for an unpacked FFmpeg file");
         let mut output = File::create(directory.join(name))?;
         let count = std::io::copy(&mut entry.by_ref().take(limit + 1), &mut output)?;
-        ensure!(count <= limit, "FFmpeg 解压文件超过大小限制");
+        ensure!(count <= limit, "Unpacked FFmpeg files exceed the size limit");
     }
-    ensure!(found && directory.join("LICENSE").is_file(), "FFmpeg 下载包缺少程序或许可文件");
+    ensure!(found && directory.join("LICENSE").is_file(), "The FFmpeg download is missing the binary or licence file");
     Ok(())
 }
 
 #[cfg(target_os = "android")]
 fn unpack(archive: File, directory: &Path) -> Result<()> {
-    let mut zip = zip::ZipArchive::new(archive).context("FFmpeg 下载包不是有效的 ZIP")?;
+    let mut zip = zip::ZipArchive::new(archive).context("The FFmpeg download is not a valid ZIP")?;
     std::io::copy(&mut zip.by_name("LICENSE")?.take(2 * 1024 * 1024), &mut File::create(directory.join("LICENSE"))?)?;
     // Only extract the arm64 CLI from the pinned release. No install scripts are used.
     let compressed = zip.by_name("ffmpeg.tar.xz")?;
@@ -325,14 +325,14 @@ fn unpack(archive: File, directory: &Path) -> Result<()> {
     for entry in archive.entries()? {
         let entry = entry?;
         if entry.path()?.as_ref() == Path::new("bin/ffmpeg") {
-            ensure!(entry.header().entry_type().is_file() && entry.size() <= MAX_EXECUTABLE, "FFmpeg 程序文件无效");
+            ensure!(entry.header().entry_type().is_file() && entry.size() <= MAX_EXECUTABLE, "Invalid FFmpeg executable file");
             let mut file = File::create(directory.join(EXECUTABLE))?;
             let count = std::io::copy(&mut entry.take(MAX_EXECUTABLE + 1), &mut file)?;
-            ensure!((64..=MAX_EXECUTABLE).contains(&count), "FFmpeg 程序文件大小无效");
+            ensure!((64..=MAX_EXECUTABLE).contains(&count), "Invalid FFmpeg executable size");
             return Ok(());
         }
     }
-    bail!("FFmpeg 下载包缺少程序")
+    bail!("The FFmpeg download is missing the executable")
 }
 
 #[cfg(all(test, target_os = "windows"))]

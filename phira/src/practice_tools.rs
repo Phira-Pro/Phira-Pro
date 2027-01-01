@@ -83,7 +83,7 @@ impl AnalysisScene {
                     break;
                 }
             }
-            let (path, mut fs, info) = found.context("未找到当前版本的练习谱面，请重新导入后进入练习")?;
+            let (path, mut fs, info) = found.context("Couldn't find the practice chart for this version; re-import it and enter practice again")?;
             let fingerprint = replay::library::fingerprint(fs.as_mut(), &info).await?;
             let audio = replay::library::audio_fingerprint(fs.as_mut(), &info).await?;
             let record_key = replay::key_for(id, Some(&path));
@@ -112,7 +112,7 @@ impl AnalysisScene {
             library_task,
             load_task: None,
             panes: std::array::from_fn(|_| None),
-            names: ["选择左侧回放".into(), "选择右侧回放".into()],
+            names: ["Choose left replay".into(), "Choose right replay".into()],
             targets: [None, None],
             choosing: None,
             current,
@@ -140,8 +140,8 @@ impl AnalysisScene {
         let Some(side) = self.choosing.take() else {
             return Ok(());
         };
-        let item = self.library.get(index).context("回放已被移除")?.clone();
-        let local = self.local.clone().context("谱面尚未校验完成")?;
+        let item = self.library.get(index).context("The replay was removed")?.clone();
+        let local = self.local.clone().context("The chart hasn't finished verifying")?;
         self.playing = false;
         let title = format!(
             "{} · {} · {}",
@@ -149,7 +149,7 @@ impl AnalysisScene {
             item.record
                 .as_ref()
                 .map(|r| format!("{} / {:.2}%", r.score, r.accuracy * 100.))
-                .unwrap_or_else(|| "成绩未记录".into()),
+                .unwrap_or_else(|| "Score not recorded".into()),
             Self::replay_time(&item)
         );
         self.load_task = Some(Box::pin(async move {
@@ -341,15 +341,15 @@ impl Scene for AnalysisScene {
         }
         self.graph = Rect::default();
         self.timeline = Rect::default();
-        self.buttons[0].render_text(ui, Rect::new(r.x, r.y, 0.18, 0.075), t, "返回", 0.38, false);
-        ui.text(["密度与失误时间轴", "双回放对照", "单音符判定详情"][self.request.tool])
+        self.buttons[0].render_text(ui, Rect::new(r.x, r.y, 0.18, 0.075), t, "Back", 0.38, false);
+        ui.text(["Density and miss timeline", "Dual replay comparison", "Single-note judgement detail"][self.request.tool])
             .pos(r.x + 0.21, r.y + 0.035)
             .anchor(0., 0.5)
             .size(0.48)
             .draw();
         if let Some(side) = self.choosing {
-            self.buttons[12].render_text(ui, Rect::new(r.right() - 0.25, r.y, 0.25, 0.075), t, "取消选择", 0.37, false);
-            ui.text(format!("{}侧回放 · 只显示此谱面的回放", if side == 0 { "左" } else { "右" }))
+            self.buttons[12].render_text(ui, Rect::new(r.right() - 0.25, r.y, 0.25, 0.075), t, "Cancel selection", 0.37, false);
+            ui.text(format!("{} replay · only replays for this chart", if side == 0 { "Left" } else { "Right" }))
                 .pos(r.x, r.y + 0.10)
                 .size(0.4)
                 .draw();
@@ -362,9 +362,9 @@ impl Scene for AnalysisScene {
                 self.scroll.render(ui, |ui| {
                     if self.library.is_empty() {
                         ui.text(if self.library_task.is_some() {
-                            "正在校验谱面…"
+                            "Verifying chart…"
                         } else {
-                            "没有可用的同谱回放，请先录制或导入回放。"
+                            "No replays for this chart yet; record or import one first."
                         })
                         .pos(0.01, 0.025)
                         .size(0.4)
@@ -382,7 +382,7 @@ impl Scene for AnalysisScene {
                             item.record
                                 .as_ref()
                                 .map(|v| format!("{:07} {:.2}%", v.score, v.accuracy * 100.))
-                                .unwrap_or("成绩未记录".into()),
+                                .unwrap_or("Score not recorded".into()),
                             Self::replay_time(item)
                         ))
                         .pos(0.015, row.center().y)
@@ -447,7 +447,7 @@ impl Scene for AnalysisScene {
                         ui.fill_rect(rect, shading);
                     }
                 } else {
-                    ui.text("点击上方选择回放")
+                    ui.text("Tap above to choose a replay")
                         .pos(rect.center().x, rect.center().y)
                         .anchor(0.5, 0.5)
                         .size(0.4)
@@ -457,11 +457,11 @@ impl Scene for AnalysisScene {
             let cy = y + 0.10 + pane_h;
             let width = (r.w - 4. * 0.01) / 5.;
             for (i, label) in [
-                if self.playing { "暂停" } else { "播放" },
+                if self.playing { "Pause" } else { "Play" },
                 "−5s",
                 "+5s",
                 ["0.50×", "1.00×", "1.50×", "2.00×"][self.rate],
-                if self.fingers { "触点：开" } else { "触点：关" },
+                if self.fingers { "Touches: on" } else { "Touches: off" },
             ]
             .iter()
             .enumerate()
@@ -473,7 +473,7 @@ impl Scene for AnalysisScene {
             ui.fill_path(&line.rounded(0.006), semi_white(0.2));
             ui.fill_path(&Rect::new(line.x, line.y, line.w * (self.current / self.request.duration.max(0.01)) as f32, line.h).rounded(0.006), WHITE);
             ui.text(format!(
-                "{} / {} · 左侧音频 · 同一谱面时间",
+                "{} / {} · left audio · same chart time",
                 prpr::practice::format_time(self.current),
                 prpr::practice::format_time(self.request.duration)
             ))
@@ -510,13 +510,13 @@ impl Scene for AnalysisScene {
                 ui,
                 Rect::new(r.x, cy, r.w * 0.45, 0.075),
                 t,
-                format!("失误来源：{}", ["本轮练习", "左侧回放", "右侧回放"][self.source]),
+                format!("Miss source: {}", ["this practice run", "left replay", "right replay"][self.source]),
                 0.37,
                 false,
             );
-            self.buttons[9].render_text(ui, Rect::new(r.x + r.w * 0.47, cy, r.w * 0.53, 0.075), t, "将选中区间用于练习", 0.37, true);
+            self.buttons[9].render_text(ui, Rect::new(r.x + r.w * 0.47, cy, r.w * 0.53, 0.075), t, "Use selected range for practice", 0.37, true);
             ui.text(format!(
-                "拖选区间 {} — {} · Tap / Hold / Drag / Flick",
+                "Drag-select range {} — {} · Tap / Hold / Drag / Flick",
                 prpr::practice::format_time(self.range.0),
                 prpr::practice::format_time(self.range.1)
             ))
@@ -525,7 +525,7 @@ impl Scene for AnalysisScene {
             .max_width(r.w)
             .draw();
             ui.text(format!(
-                "共 {} 个音符 · {} 个已记录判定 · 每格 {:.2} 秒",
+                "{} notes · {} recorded judgements · {:.2} s per cell",
                 self.request.notes.len(),
                 self.events().len(),
                 self.request.duration / bins.len() as f64
@@ -534,7 +534,7 @@ impl Scene for AnalysisScene {
             .size(0.36)
             .max_width(r.w)
             .draw();
-            for (side, label) in [(0, "选择左回放作为来源"), (1, "选择右回放作为来源")] {
+            for (side, label) in [(0, "Use left replay as source"), (1, "Use right replay as source")] {
                 self.buttons[6 + side].render_text(
                     ui,
                     Rect::new(r.x + side as f32 * r.w / 2., cy + 0.23, r.w / 2. - 0.01, 0.075),
@@ -549,11 +549,11 @@ impl Scene for AnalysisScene {
                 ui,
                 Rect::new(r.x, y, r.w * 0.45, 0.075),
                 t,
-                format!("判定来源：{}", ["本轮练习", "左侧回放", "右侧回放"][self.source]),
+                format!("Judgement source: {}", ["this practice run", "left replay", "right replay"][self.source]),
                 0.38,
                 false,
             );
-            for (side, label) in [(0, "选择左回放"), (1, "选择右回放")] {
+            for (side, label) in [(0, "Choose left replay"), (1, "Choose right replay")] {
                 self.buttons[6 + side].render_text(
                     ui,
                     Rect::new(r.x + r.w * (0.47 + side as f32 * 0.27), y, r.w * 0.25, 0.075),
@@ -566,13 +566,13 @@ impl Scene for AnalysisScene {
             if let Some(n) = self.request.notes.get(self.note) {
                 let event = self.selected_event();
                 let text = match event {
-                    Some(e) if e.grade == 3 => "MISS · 无点击误差".into(),
-                    Some(e) if n.kind >= 2 => format!("{} · 非计时判定", grade(e.grade)),
+                    Some(e) if e.grade == 3 => "MISS · no tap error".into(),
+                    Some(e) if n.kind >= 2 => format!("{} · untimed judgement", grade(e.grade)),
                     Some(e) => format!("{} · {:+.2}ms", grade(e.grade), e.diff * 1000.),
-                    None => "尚未判定 / 此来源未记录".into(),
+                    None => "Not judged yet / not recorded in this source".into(),
                 };
                 ui.text(format!(
-                    "#{} · 线 {} / 音符 {} · {} · {}\n{}",
+                    "#{} · line {} / note {} · {} · {}\n{}",
                     self.note + 1,
                     n.line,
                     n.index,
@@ -594,10 +594,10 @@ impl Scene for AnalysisScene {
                     .map(|e| {
                         format!(
                             "{} {} {}",
-                            if e.head { "Hold 头部" } else { "计分" },
+                            if e.head { "Hold head" } else { "Scoring" },
                             grade(e.grade),
                             if e.grade == 3 || n.kind >= 2 {
-                                "无点击误差".into()
+                                "No tap error".into()
                             } else {
                                 format!("{:+.2}ms", e.diff * 1000.)
                             }
@@ -605,7 +605,7 @@ impl Scene for AnalysisScene {
                     })
                     .collect::<Vec<_>>()
                     .join(" · ");
-                ui.text(if recorded.is_empty() { "此来源未记录该音符" } else { &recorded })
+                ui.text(if recorded.is_empty() { "This source has no record of that note" } else { &recorded })
                     .pos(r.x, y + 0.24)
                     .size(0.32)
                     .max_width(r.w)
@@ -630,9 +630,9 @@ impl Scene for AnalysisScene {
                         .unwrap_or_default()
                 };
                 ui.text(if points.is_empty() {
-                    "该时刻没有已记录的按住触点".into()
+                    "No recorded held touch at that moment".into()
                 } else {
-                    format!("该时刻触点（未记录与音符的直接绑定）：{}", points.join(" · "))
+                    format!("Touches at that moment (no direct note binding recorded): {}", points.join(" · "))
                 })
                 .pos(r.x, y + 0.29)
                 .size(0.29)
@@ -652,7 +652,7 @@ impl Scene for AnalysisScene {
                         self.rows[i].set(ui, rect);
                         ui.fill_path(&rect.rounded(0.006), if i == self.note { semi_white(0.14) } else { semi_black(0.18) });
                         ui.text(format!(
-                            "#{}  {} · {} · 线 {} / 音符 {}",
+                            "#{}  {} · {} · line {} / note {}",
                             i + 1,
                             prpr::practice::format_time(n.time),
                             ["Tap", "Hold", "Drag", "Flick"][n.kind as usize],
@@ -683,7 +683,7 @@ fn grade(g: u8) -> &'static str {
     ["PERFECT", "GOOD", "BAD", "MISS", "PERFECT+", "GREAT", "OK", "MEH"]
         .get(g as usize)
         .copied()
-        .unwrap_or("未记录")
+        .unwrap_or("Not recorded")
 }
 impl Drop for AnalysisScene {
     fn drop(&mut self) {

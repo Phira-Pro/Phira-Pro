@@ -228,7 +228,7 @@ impl MusicPanel {
                 ui,
                 Rect::new(r.x + 0.02, y + 0.063, width, bh),
                 get_time() as f32,
-                format!("播放列表：{}", music.playlist_name()),
+                format!("Playlist: {}", music.playlist_name()),
                 0.32,
                 false,
             );
@@ -236,7 +236,7 @@ impl MusicPanel {
                 ui,
                 Rect::new(r.x + 0.02 + width + gap, y + 0.063, width, bh),
                 get_time() as f32,
-                if music.custom { "自定义背景音乐" } else { "打开当前谱面" },
+                if music.custom { "Custom menu music" } else { "Open current chart" },
                 0.33,
                 false,
             );
@@ -246,7 +246,7 @@ impl MusicPanel {
                 *id = *index;
                 let rect = Rect::new(r.x + 0.02, y + 0.126 + i as f32 * 0.043, r.w - 0.04, 0.04);
                 btn.set(ui, rect);
-                ui.text(format!("历史 · {name}"))
+                ui.text(format!("History · {name}"))
                     .pos(rect.x, rect.center().y)
                     .anchor(0., 0.5)
                     .no_baseline()
@@ -312,7 +312,7 @@ pub(crate) async fn render_regression(painter: &mut prpr::ui::TextPainter) {
     crate::scene::TEX_ICON_BACK.with(|it| *it.borrow_mut() = Some(Texture2D::from_rgba8(1, 1, &[255; 4]).into()));
     let icons = Icons::new().await.unwrap();
     let mut player = MenuMusic::default();
-    player.title = "背景音乐测试 / Menu Music".into();
+    player.title = "Menu music test / Menu Music".into();
     player.duration = 180.;
     let mut music = prpr::ui::UI_AUDIO
         .with(|it| {
@@ -341,11 +341,11 @@ pub(crate) async fn render_regression(painter: &mut prpr::ui::TextPainter) {
         assert!(r.y >= -ui.top && r.bottom() <= ui.top);
         assert!(crate::hud::frame_slots().iter().any(|slot| slot.key == "music" && slot.cap.0));
         ui.fill_path(&play.rounded(0.008), semi_black(0.4));
-        ui.text("游玩").pos(play.x + 0.04, play.y + 0.04).draw();
+        ui.text("Play").pos(play.x + 0.04, play.y + 0.04).draw();
         for (r, name) in [
-            (Rect::new(0., row_y, 0.38, 0.23), "活动"),
-            (Rect::new(0.4, row_y, 0.29, 0.23), "资源包"),
-            (settings, "设置"),
+            (Rect::new(0., row_y, 0.38, 0.23), "Events"),
+            (Rect::new(0.4, row_y, 0.29, 0.23), "Resource packs"),
+            (settings, "Settings"),
         ] {
             ui.fill_path(&r.rounded(0.008), semi_black(0.4));
             ui.text(name).pos(r.x + 0.02, r.y + 0.02).size(0.44).draw();
@@ -369,7 +369,7 @@ pub(crate) async fn render_regression(painter: &mut prpr::ui::TextPainter) {
                 .unwrap());
         }
         assert!(panel.popup, "progress click opens metadata");
-        panel.render_top(&mut ui, &player, "暂无音乐");
+        panel.render_top(&mut ui, &player, "No music");
         let drop = panel.popup_rect.unwrap();
         assert!(drop.y >= -ui.top && drop.bottom() <= ui.top && drop.x >= -1. && drop.right() <= 1.);
         unsafe { get_internal_gl() }.flush();

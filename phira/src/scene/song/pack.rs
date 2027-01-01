@@ -40,11 +40,11 @@ impl SongScene {
         if self.pack_view.is_none() {
             return Ok(false);
         }
-        let path = self.local_path.clone().context("本地谱面路径缺失")?;
+        let path = self.local_path.clone().context("Local chart path missing")?;
         let root = std::path::PathBuf::from(dir::charts()?).canonicalize()?;
         let target = root.join(&path).canonicalize()?;
         if target == root || !target.starts_with(&root) {
-            bail!("无效的本地谱面路径");
+            bail!("Invalid local chart path");
         }
         std::fs::remove_dir_all(target)?;
         get_data_mut().charts.retain(|chart| chart.local_path != path);
@@ -102,7 +102,7 @@ impl SongScene {
                 })
             })
             .collect();
-        let first = items.first().cloned().context("此曲包的谱面已不在本地谱面库中")?;
+        let first = items.first().cloned().context("This collection's charts are no longer in the local chart library")?;
         let mods = first
             .local_path
             .as_ref()

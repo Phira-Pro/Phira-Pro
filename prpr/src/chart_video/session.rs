@@ -91,7 +91,7 @@ impl ChartVideoRenderer {
         for extension in &mut extensions.items {
             extension
                 .configure(&mut options)
-                .with_context(|| format!("渲染扩展 {} 配置失败", extension.id()))?;
+                .with_context(|| format!("Failed to configure render extension {}", extension.id()))?;
         }
         options.validate()?;
         let (mut texture_limit, mut viewport_limit) = (0, [0i32; 2]);
@@ -104,10 +104,10 @@ impl ChartVideoRenderer {
         anyhow::ensure!(
             options.width as i32 <= texture_limit.min(viewport_limit[0])
                 && options.height as i32 <= texture_limit.min(viewport_limit[1]),
-            "分辨率超出当前设备的渲染上限"
+            "Resolution exceeds this device's rendering limit"
         );
-        let mut fs = fs_from_file(&source).context("无法打开谱面")?;
-        let mut info = load_info(fs.as_mut()).await.context("无法读取谱面信息")?;
+        let mut fs = fs_from_file(&source).context("Couldn't open the chart")?;
+        let mut info = load_info(fs.as_mut()).await.context("Couldn't read chart info")?;
         let mut config = config.unwrap_or_default();
         if let Some(replay) = &replay {
             replay.configure(&mut config, &mut info);
@@ -132,13 +132,13 @@ impl ChartVideoRenderer {
         let (illustration, background) = match LoadingScene::load(fs.as_mut(), &info.illustration).await {
             Ok((ill, bg, _)) => (ill, bg),
             Err(err) => {
-                tracing::warn!("曲绘加载失败，改用纯色背景：{err}");
+                tracing::warn!("Jacket failed to load; using a solid colour background: {err}");
                 let texture: SafeTexture = Texture2D::from_rgba8(1, 1, &[24, 28, 36, 255]).into();
                 (texture.clone(), texture)
             }
         };
         let music = if out.is_some() {
-            Some(crate::loading_cpu::audio(fs.load_file(&info.music).await.context("无法读取谱面音乐")?).await?)
+            Some(crate::loading_cpu::audio(fs.load_file(&info.music).await.context("Couldn't read chart music")?).await?)
         } else {
             None
         };
@@ -159,7 +159,7 @@ impl ChartVideoRenderer {
         }
         let mut scene = GameScene::new(GameMode::View, info.clone(), config, fs, None, background.clone(), illustration.clone(), None, None, None)
             .await
-            .context("无法加载谱面场景")?;
+            .context("Couldn't load the chart scene")?;
         scene.hide_ui = !options.show_hud;
         scene.video_indicators = Some(options.visuals.show_early_late);
         scene.video_life_bar = replay_life_bar;
@@ -168,16 +168,16 @@ impl ChartVideoRenderer {
         }
         let music_rate = scene.res.config.speed as f64;
         let avatar = if let Some(path) = &options.presentation.result.avatar {
-            let bytes = std::fs::read(path).context("无法读取导出头像，请重新选择图片")?;
-            let image = crate::loading_cpu::image(bytes).await.context("导出头像不是有效图片")?;
+            let bytes = std::fs::read(path).context("Couldn't read the exported avatar; choose the image again")?;
+            let image = crate::loading_cpu::image(bytes).await.context("The exported avatar is not a valid image")?;
             image.into()
         } else {
             scene.res.player.clone()
         };
         let (font, font_line_height) = if let Some(path) = &options.presentation.font {
             use crate::ui::ab_glyph::Font;
-            let bytes = std::fs::read(path).context("无法读取演出字体，请重新选择字体文件")?;
-            let font = crate::ui::parse_font(bytes).context("演出字体无法安全显示")?;
+            let bytes = std::fs::read(path).context("Couldn't read the presentation font; choose the font file again")?;
+            let font = crate::ui::parse_font(bytes).context("The presentation font can't be displayed safely")?;
             let fallback = crate::ui::parse_font(macroquad::file::load_file("harmonyos.ttf").await?)?;
             let line_height = (font.height_unscaled() + font.line_gap_unscaled()) / font.units_per_em().unwrap_or(font.height_unscaled());
             (Some(std::cell::RefCell::new(TextPainter::new(font, Some(fallback)))), line_height)
@@ -189,7 +189,7 @@ impl ChartVideoRenderer {
             for (slot, name) in challenge_frames.iter_mut().zip(["green", "blue", "red", "gold", "rainbow"]) {
                 match load_texture(&format!("render/challenge/{name}.png")).await {
                     Ok(texture) => *slot = Some(texture.into()),
-                    Err(error) => tracing::warn!("课题牌子素材不可用，改用纯色背景：{error}"),
+                    Err(error) => tracing::warn!("Course badge asset unavailable; using a solid colour background: {error}"),
                 }
             }
         }
@@ -208,7 +208,7 @@ impl ChartVideoRenderer {
         for extension in &mut extensions.items {
             extension
                 .prepare(&timeline, &assets)
-                .with_context(|| format!("渲染扩展 {} 准备失败", extension.id()))?;
+                .with_context(|| format!("Failed to prepare render extension {}", extension.id()))?;
         }
         let soundtrack = if out.is_some() {
             let mut tracks = audio::soundtrack(&timeline, music, scene.res.res_pack.ending.clone(), &options.presentation.audio, music_rate);
@@ -253,7 +253,7 @@ impl ChartVideoRenderer {
                 for extension in &mut extensions.items {
                     extension
                         .audio((i * 4096) as u64, chunk)
-                        .with_context(|| format!("渲染扩展 {} 音频处理失败", extension.id()))?;
+                        .with_context(|| format!("Render extension {} failed audio processing", extension.id()))?;
                 }
             }
             Some(tokio::task::spawn_blocking(move || audio::write(&samples)).await??)
@@ -264,7 +264,7 @@ impl ChartVideoRenderer {
             if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
                 std::fs::create_dir_all(parent)?;
             }
-            Some(Encoder::spawn(&options, out, soundtrack.as_deref().context("没有可用的视频音轨")?, timeline.duration())?)
+            Some(Encoder::spawn(&options, out, soundtrack.as_deref().context("No usable video audio track")?, timeline.duration())?)
         } else {
             None
         };
@@ -354,7 +354,7 @@ impl ChartVideoRenderer {
         options.playing = true;
         options.ending = true;
         let timeline = RenderTimeline::new(&options, self.opts.fps, self.timeline.music_start, self.timeline.music_duration)?;
-        let segment = timeline.segment(stage).context("该预览阶段没有时长")?;
+        let segment = timeline.segment(stage).context("This preview stage has no duration")?;
         let frame = segment.first_frame + ((segment.frames - 1) as f32 * progress.clamp(0., 1.)).round() as u64;
         let mut context = timeline.frame(frame, self.opts.width, self.opts.height).unwrap();
         context.preview = true;
@@ -429,7 +429,7 @@ impl ChartVideoRenderer {
             for extension in &mut self.extensions.items {
                 extension
                     .stage_enter(&context)
-                    .with_context(|| format!("渲染扩展 {} 阶段切换失败", extension.id()))?;
+                    .with_context(|| format!("Render extension {} failed to switch stages", extension.id()))?;
             }
             self.previous_stage = Some(context.stage);
         }
@@ -437,14 +437,14 @@ impl ChartVideoRenderer {
         for extension in &mut self.extensions.items {
             extension
                 .update(&context, &mut behavior)
-                .with_context(|| format!("渲染扩展 {} 帧更新失败", extension.id()))?;
+                .with_context(|| format!("Render extension {} failed to update frames", extension.id()))?;
         }
         anyhow::ensure!(
             behavior.opacity.is_finite()
                 && [behavior.tint.r, behavior.tint.g, behavior.tint.b, behavior.tint.a]
                     .iter()
                     .all(|v| v.is_finite()),
-            "扩展返回了无效的画面参数"
+            "The extension returned invalid frame parameters"
         );
         let viewport = Some((0, 0, self.opts.width as i32, self.opts.height as i32));
         let opening = (context.stage == RenderStage::Opening && self.opts.presentation.playing)
@@ -559,7 +559,7 @@ impl ChartVideoRenderer {
     fn draw_extensions(&mut self, layer: RenderLayer, context: &FrameContext, ui: &mut Ui) -> Result<()> {
         for extension in &mut self.extensions.items {
             ui.scope(|ui| extension.draw(layer, context, ui))
-                .with_context(|| format!("渲染扩展 {} 绘制失败", extension.id()))?;
+                .with_context(|| format!("Render extension {} failed to draw", extension.id()))?;
         }
         Ok(())
     }
@@ -580,13 +580,13 @@ impl ChartVideoRenderer {
     }
 
     pub fn finish(mut self) -> Result<PathBuf> {
-        anyhow::ensure!(self.finished(), "视频尚未渲染完成");
-        if let Err(err) = self.encoder.take().context("预览不能保存为视频")?.finish() {
+        anyhow::ensure!(self.finished(), "The video hasn't finished rendering");
+        if let Err(err) = self.encoder.take().context("A preview can't be saved as video")?.finish() {
             self.notify(RenderOutcome::Failed);
             return Err(err);
         }
-        let out = self.out_path.as_ref().context("没有输出路径")?.clone();
-        anyhow::ensure!(std::fs::metadata(&out)?.len() > 0, "没有生成有效的视频文件");
+        let out = self.out_path.as_ref().context("No output path")?.clone();
+        anyhow::ensure!(std::fs::metadata(&out)?.len() > 0, "No valid video file was produced");
         self.out_path = None;
         self.soundtrack = None;
         self.notify(RenderOutcome::Completed);

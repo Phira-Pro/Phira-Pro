@@ -46,7 +46,7 @@ impl Item {
         self.binding.as_ref().is_some_and(|b| b.imported_at > 0) || self.path.file_name().is_some_and(|n| n.to_string_lossy().starts_with("import-"))
     }
     pub fn player(&self) -> &str {
-        self.meta.player.as_deref().filter(|v| !v.is_empty()).unwrap_or("未记录")
+        self.meta.player.as_deref().filter(|v| !v.is_empty()).unwrap_or("Not recorded")
     }
 }
 fn index(root: &Path) -> Result<Vec<Binding>> {
@@ -54,7 +54,7 @@ fn index(root: &Path) -> Result<Vec<Binding>> {
     if !path.exists() {
         return Ok(Vec::new());
     }
-    serde_json::from_slice(&std::fs::read(path)?).context("读取回放索引失败")
+    serde_json::from_slice(&std::fs::read(path)?).context("Failed to read replay index")
 }
 fn write_index(root: &Path, bindings: &[Binding]) -> Result<()> {
     crate::transfer::write_atomic(&root.join("index.json"), &serde_json::to_vec_pretty(bindings)?)?;
@@ -92,14 +92,14 @@ pub fn all() -> Result<Vec<Item>> {
                     }
                 }
                 let mode = if replay.grading.detailed {
-                    "细致判定"
+                    "Detailed judgement"
                 } else if let Some(settings) = &replay.settings {
                     match settings.algorithm {
                         prpr::config::JudgeAlgorithm::Phigros => "Phigros",
                         _ => "Phira Pro",
                     }
                 } else {
-                    "规则未记录"
+                    "Rules not recorded"
                 }
                 .to_owned();
                 let rules = replay
@@ -183,26 +183,26 @@ pub fn import_package(source: &Path) -> Result<Vec<(PathBuf, bool)>> {
         return Ok(vec![import(source)?]);
     }
     let mut z = zip::ZipArchive::new(std::fs::File::open(source)?)?;
-    anyhow::ensure!(z.len() <= 1000, "回放包最多包含 1000 个文件");
+    anyhow::ensure!(z.len() <= 1000, "A replay package may contain at most 1000 files");
     let temp = tempfile::tempdir()?;
     let mut staged = Vec::new();
     let mut total = 0u64;
     for i in 0..z.len() {
         let mut e = z.by_index(i)?;
-        let rel = e.enclosed_name().context("回放包包含无效路径")?;
+        let rel = e.enclosed_name().context("Replay package contains an invalid path")?;
         if e.is_dir() {
             continue;
         }
-        anyhow::ensure!(matches!(rel.extension().and_then(|v| v.to_str()), Some("ppr" | "phirar" | "phirarec")), "回放包包含非回放文件");
-        total = total.checked_add(e.size()).context("文件大小溢出")?;
-        anyhow::ensure!(total <= 512 * 1024 * 1024, "回放包解压大小超过 512 MiB");
+        anyhow::ensure!(matches!(rel.extension().and_then(|v| v.to_str()), Some("ppr" | "phirar" | "phirarec")), "Replay package contains non-replay files");
+        total = total.checked_add(e.size()).context("File size overflow")?;
+        anyhow::ensure!(total <= 512 * 1024 * 1024, "Unpacked replay package exceeds 512 MiB");
         let dst = temp.path().join(format!("{i}.ppr"));
         let mut f = std::fs::File::create(&dst)?;
         std::io::copy(&mut e, &mut f)?;
         super::load(&dst)?;
         staged.push(dst);
     }
-    anyhow::ensure!(!staged.is_empty(), "回放包为空");
+    anyhow::ensure!(!staged.is_empty(), "Replay package is empty");
     staged.iter().map(|p| import(p)).collect()
 }
 pub fn import(source: &Path) -> Result<(PathBuf, bool)> {
@@ -211,8 +211,8 @@ pub fn import(source: &Path) -> Result<(PathBuf, bool)> {
 pub fn bind(path: &Path, local_path: &str, verified: bool) -> Result<()> {
     let root = root()?;
     let mut bindings = index(&root)?;
-    anyhow::ensure!(path.parent() == Some(root.as_path()) && path.is_file(), "未找到本地回放");
-    let file = path.file_name().context("缺少回放文件名")?.to_string_lossy().into_owned();
+    anyhow::ensure!(path.parent() == Some(root.as_path()) && path.is_file(), "Local replay not found");
+    let file = path.file_name().context("Missing replay file name")?.to_string_lossy().into_owned();
     if !bindings.iter().any(|b| b.file == file) {
         bindings.push(Binding {
             file: file.clone(),
@@ -226,8 +226,8 @@ pub fn bind(path: &Path, local_path: &str, verified: bool) -> Result<()> {
 }
 pub fn set_keep(path: &Path, keep: bool) -> Result<()> {
     let root = root()?;
-    anyhow::ensure!(path.parent() == Some(root.as_path()), "回放路径无效");
-    let file = path.file_name().context("缺少文件名")?.to_string_lossy().into_owned();
+    anyhow::ensure!(path.parent() == Some(root.as_path()), "Invalid replay path");
+    let file = path.file_name().context("Missing file name")?.to_string_lossy().into_owned();
     let mut bindings = index(&root)?;
     if !bindings.iter().any(|b| b.file == file) {
         bindings.push(Binding {
@@ -240,7 +240,7 @@ pub fn set_keep(path: &Path, keep: bool) -> Result<()> {
 }
 pub fn delete(path: &Path) -> Result<()> {
     let root = root()?;
-    anyhow::ensure!(path.parent() == Some(root.as_path()), "回放路径不在管理目录内");
+    anyhow::ensure!(path.parent() == Some(root.as_path()), "Replay path is outside the managed directory");
     std::fs::remove_file(path)?;
     let mut bindings = index(&root)?;
     bindings.retain(|b| Some(b.file.as_str()) != path.file_name().and_then(|v| v.to_str()));
@@ -395,25 +395,25 @@ pub fn board_records(key: &str) -> Vec<crate::history::Record> {
 /// adding it to the local chart library. A wrong response never replaces a chart.
 pub async fn install_archived(replay: &Replay, mut file: std::fs::File) -> Result<crate::data::LocalChart> {
     use std::io::{Seek, SeekFrom};
-    anyhow::ensure!(replay.meta.fingerprint.is_some() || replay.chart_updated.is_some(), "旧回放没有可用于校验录制版本的信息");
+    anyhow::ensure!(replay.meta.fingerprint.is_some() || replay.chart_updated.is_some(), "Old replay has no info to verify the recorded version");
     let staging = tempfile::tempdir_in(crate::dir::cache()?)?;
     let dir = prpr::dir::Dir::new(staging.path())?;
     prpr::ext::unzip_into(std::io::BufReader::new(&mut file), &dir, true)?;
     let mut fs = prpr::fs::fs_from_file(staging.path())?;
     let info = prpr::fs::load_info(fs.as_mut()).await?;
     if let Some(expected) = &replay.meta.fingerprint {
-        anyhow::ensure!(fingerprint(fs.as_mut(), &info).await? == *expected, "下载的谱面不是录制版本");
+        anyhow::ensure!(fingerprint(fs.as_mut(), &info).await? == *expected, "The downloaded chart isn't the recorded version");
     } else {
-        anyhow::ensure!(info.chart_updated.map(|v| v.timestamp_millis()) == replay.chart_updated, "下载的谱面更新时间与录制不一致");
+        anyhow::ensure!(info.chart_updated.map(|v| v.timestamp_millis()) == replay.chart_updated, "The downloaded chart's update time differs from the recording");
     }
     if let Some(expected) = &replay.meta.audio_fingerprint {
-        anyhow::ensure!(audio_fingerprint(fs.as_mut(), &info).await? == *expected, "下载的音乐与录制不一致");
+        anyhow::ensure!(audio_fingerprint(fs.as_mut(), &info).await? == *expected, "The downloaded music differs from the recording");
     }
     file.seek(SeekFrom::Start(0))?;
     let (mut chart, _) = crate::scene::import_chart(file).await?;
     // Historical copies must not replace the current online chart or its PB.
     chart.info.id = None;
-    chart.info.name.push_str("（录制版本）");
+    chart.info.name.push_str(" (recorded version)");
     let path = format!("{}/{}/info.yml", crate::dir::charts()?, chart.local_path);
     let mut local_info = info;
     local_info.id = None;

@@ -110,11 +110,11 @@ impl Replay {
             .meta
             .result
             .as_ref()
-            .map(|r| format!("原成绩 {} 分、准度 {:.4}% 仍已保存。", r.score, r.accuracy * 100.))
+            .map(|r| format!("The original score of {} and accuracy {:.4}% are still saved.", r.score, r.accuracy * 100.))
             .unwrap_or_default();
         anyhow::ensure!(
             !self.judges.is_empty(),
-            "该回放缺少逐音符判定事件，无法还原打击和实时分数。{score}旧版录制故障丢失的数据无法恢复，请更新后重新录制；导出或导入不会补回这些数据。"
+            "This replay has no per-note judgement events, so hits and the live score can't be reconstructed. {score}Data lost to old recording bugs can't be recovered; update and record again. Exporting or importing won't bring it back."
         );
         Ok(())
     }
@@ -187,7 +187,7 @@ fn read_bounded(reader: impl Read) -> Result<Vec<u8>> {
 fn read_with_limit(reader: impl Read, limit: u64) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     reader.take(limit + 1).read_to_end(&mut out)?;
-    anyhow::ensure!(out.len() as u64 <= limit, "回放文件超过大小上限");
+    anyhow::ensure!(out.len() as u64 <= limit, "Replay file exceeds the size limit");
     Ok(out)
 }
 
@@ -196,7 +196,7 @@ pub fn bytes(replay: &Replay) -> Result<Vec<u8>> {
     let mut out = b"PHIRAREC".to_vec();
     out.extend_from_slice(&(if replay.capture.is_some() { 6u32 } else { 5u32 }).to_le_bytes());
     let json = serde_json::to_vec(replay)?;
-    anyhow::ensure!(json.len() as u64 <= MAX_BYTES, "回放数据过大");
+    anyhow::ensure!(json.len() as u64 <= MAX_BYTES, "Replay data too large");
     out.extend(zstd::stream::encode_all(json.as_slice(), 3)?);
     Ok(out)
 }
@@ -212,7 +212,7 @@ fn validate(replay: &Replay) -> Result<()> {
         replay.frames.windows(2).all(|w| w[0] <= w[1])
             && replay.judges.windows(2).all(|w| w[0].t <= w[1].t)
             && replay.touches.windows(2).all(|w| w[0].t <= w[1].t),
-        "回放时间顺序无效"
+        "Invalid replay time order"
     );
     Ok(())
 }
@@ -234,15 +234,15 @@ fn canonicalize(replay: &mut Replay) -> Result<()> {
 
 fn validate_values(replay: &Replay) -> Result<()> {
     if let Some(capture) = &replay.capture { capture.validate(MAX_EVENTS)?; }
-    anyhow::ensure!(replay.touches.len() <= MAX_EVENTS && replay.judges.len() <= MAX_EVENTS && replay.frames.len() <= MAX_EVENTS, "回放事件过多");
-    anyhow::ensure!(replay.offset.is_finite() && replay.speed.is_finite() && replay.speed > 0. && replay.speed <= 16., "回放速度或偏移无效");
-    anyhow::ensure!(replay.aspect_ratio.is_none_or(|v| v.is_finite() && v > 0. && v <= 10.), "回放比例无效");
+    anyhow::ensure!(replay.touches.len() <= MAX_EVENTS && replay.judges.len() <= MAX_EVENTS && replay.frames.len() <= MAX_EVENTS, "Too many replay events");
+    anyhow::ensure!(replay.offset.is_finite() && replay.speed.is_finite() && replay.speed > 0. && replay.speed <= 16., "Invalid replay speed or offset");
+    anyhow::ensure!(replay.aspect_ratio.is_none_or(|v| v.is_finite() && v > 0. && v <= 10.), "Invalid replay aspect ratio");
     if let Some(g) = &replay.gameplay {
         anyhow::ensure!(
             [g.hp_amount, g.hp_scale, g.note_scale, g.flow_speed, g.fade_strength]
                 .iter()
                 .all(|v| v.is_finite() && (0. ..=100.).contains(v)),
-            "回放玩法参数无效"
+            "Invalid replay gameplay params"
         );
     }
     let time = |t: f64| t.is_finite() && (-3600. ..=86400.).contains(&t);
@@ -256,7 +256,7 @@ fn validate_values(replay: &Replay) -> Result<()> {
                 .iter()
                 .all(|e| time(e.t) && e.diff.is_finite() && e.kind <= 9 && e.head_grade.is_none_or(|g| matches!(g, 0 | 1 | 2 | 3 | 4 | 7 | 8 | 9)))
             && replay.frames.iter().all(|t| time(*t)),
-        "回放含无效事件"
+        "Replay contains invalid events"
     );
     Ok(())
 }
@@ -351,23 +351,23 @@ pub fn load(path: &std::path::Path) -> Result<Replay> {
 
 /// Parse the exact byte snapshot used for a forensic content hash.
 pub fn from_bytes(bytes: &[u8]) -> Result<Replay> {
-    anyhow::ensure!(bytes.len() as u64 <= MAX_BYTES, "回放文件超过大小上限");
+    anyhow::ensure!(bytes.len() as u64 <= MAX_BYTES, "Replay file exceeds the size limit");
     if bytes.len() < 12 {
-        anyhow::bail!("不是回放文件");
+        anyhow::bail!("Not a replay file");
     }
     if &bytes[..8] != b"PHIRAREC" {
-        anyhow::bail!("不是回放文件");
+        anyhow::bail!("Not a replay file");
     }
     let version = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
     let mut replay = match version {
-        5 | 6 => serde_json::from_slice(&read_bounded(zstd::stream::read::Decoder::new(&bytes[12..])?)?).context("回放元数据无效"),
+        5 | 6 => serde_json::from_slice(&read_bounded(zstd::stream::read::Decoder::new(&bytes[12..])?)?).context("Invalid replay metadata"),
         3 | 4 => parse_v3(bytes),
         0 | 1 => parse_phirarec(bytes, version),
-        _ => anyhow::bail!("不支持的版本号：{version}"),
+        _ => anyhow::bail!("Unsupported version: {version}"),
     }?;
     replay.source_version = version;
     if version < 6 { replay.capture = None; }
-    if version == 6 { anyhow::ensure!(replay.capture.is_some(), "v6 回放缺少原始输入记录"); }
+    if version == 6 { anyhow::ensure!(replay.capture.is_some(), "v6 replay is missing the raw input record"); }
     canonicalize(&mut replay)?;
     if let Some(capture) = replay.capture.as_ref().filter(|c| c.dropped == 0) {
         replay.touches = capture.playback_touches();
@@ -416,7 +416,7 @@ fn parse_v3(bytes: &[u8]) -> Result<Replay> {
     };
     let tn = r.u32()?;
     let jn = r.u32()?;
-    anyhow::ensure!(tn as usize <= MAX_EVENTS && jn as usize <= MAX_EVENTS, "回放事件过多");
+    anyhow::ensure!(tn as usize <= MAX_EVENTS && jn as usize <= MAX_EVENTS, "Too many replay events");
     let mut touches = Vec::new();
     for _ in 0..tn {
         touches.push(TouchEvent {
@@ -470,9 +470,9 @@ fn parse_phirarec(bytes: &[u8], version: u32) -> Result<Replay> {
         let rest = c.rest();
         match comp {
             0 => rest.to_vec(),
-            1 => read_bounded(zstd::stream::read::Decoder::new(rest)?).context("ZSTD 解压失败")?,
-            2 => read_bounded(flate2::read::ZlibDecoder::new(rest)).context("DEFLATE 解压失败")?,
-            other => anyhow::bail!("未知压缩类型：{other}"),
+            1 => read_bounded(zstd::stream::read::Decoder::new(rest)?).context("ZSTD decompression failed")?,
+            2 => read_bounded(flate2::read::ZlibDecoder::new(rest)).context("DEFLATE decompression failed")?,
+            other => anyhow::bail!("Unknown compression type: {other}"),
         }
     } else {
         c.rest().to_vec()
@@ -486,14 +486,14 @@ fn parse_phirarec(bytes: &[u8], version: u32) -> Result<Replay> {
     let user_name = r.str_uleb()?;
 
     let touch_count = r.uleb()? as usize;
-    anyhow::ensure!(touch_count <= MAX_EVENTS, "回放帧数过多");
+    anyhow::ensure!(touch_count <= MAX_EVENTS, "Too many replay frames");
     let mut touches = Vec::new();
     let mut frames = Vec::new();
     for _ in 0..touch_count {
         let t = r.f32()?;
         frames.push(t as f64);
         let pts = r.uleb()? as usize;
-        anyhow::ensure!(pts <= 256 && touches.len() + pts <= MAX_EVENTS, "触点数据过多");
+        anyhow::ensure!(pts <= 256 && touches.len() + pts <= MAX_EVENTS, "Too much touch data");
         for _ in 0..pts {
             let id = r.i8()?;
             let x = r.f16()?;
@@ -520,7 +520,7 @@ fn parse_phirarec(bytes: &[u8], version: u32) -> Result<Replay> {
     }
 
     let judge_count = r.uleb()? as usize;
-    anyhow::ensure!(judge_count <= MAX_EVENTS, "回放判定过多");
+    anyhow::ensure!(judge_count <= MAX_EVENTS, "Too many replay judgements");
     let mut judges = Vec::new();
     for _ in 0..judge_count {
         let t = r.f32()?;
@@ -534,7 +534,7 @@ fn parse_phirarec(bytes: &[u8], version: u32) -> Result<Replay> {
             3 => 3, // Miss
             4 => 5, // HoldPerfect
             5 => 6, // HoldGood
-            _ => anyhow::bail!("未知旧回放判定：{j}"),
+            _ => anyhow::bail!("Unknown legacy replay judgement: {j}"),
         };
         judges.push(JudgeEvent {
             t: t as f64,
@@ -741,7 +741,7 @@ mod tests {
         save(&replay, &path).unwrap();
         let loaded = load(&path).unwrap();
         let message = loaded.ensure_playable().unwrap_err().to_string();
-        assert!(message.contains("895359") && message.contains("判定事件"));
+        assert!(message.contains("895359") && message.contains("judgement events"));
         assert_eq!(loaded.meta.result.unwrap().score, 895359);
     }
     #[test]
@@ -938,7 +938,7 @@ impl<'a> FileCursor<'a> {
 
     fn take(&mut self, n: usize) -> Result<&'a [u8]> {
         if n > self.data.len().saturating_sub(self.pos) {
-            anyhow::bail!("回放文件数据不足");
+            anyhow::bail!("Replay file has too little data");
         }
         let s = &self.data[self.pos..self.pos + n];
         self.pos += n;
@@ -993,7 +993,7 @@ impl<'a> FileCursor<'a> {
             }
             shift += 7;
             if shift > 56 {
-                anyhow::bail!("ULEB128 溢出");
+                anyhow::bail!("ULEB128 overflow");
             }
         }
     }
@@ -1330,7 +1330,7 @@ pub fn export_batch(paths: &[std::path::PathBuf]) -> Result<()> {
     for path in paths {
         let tape = load(path)?;
         zip.start_file(
-            path.file_name().context("缺少文件名")?.to_string_lossy(),
+            path.file_name().context("Missing file name")?.to_string_lossy(),
             zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated),
         )?;
         zip.write_all(&bytes(&tape)?)?;

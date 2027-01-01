@@ -1583,7 +1583,7 @@ fn production_replay_transport_import_and_aspects() {
                         .err()
                         .unwrap()
                         .to_string()
-                        .contains("判定事件"));
+                        .contains("judgement events"));
                 }
                 record_through_ending(info, local_path, Some(&provided)).await;
             }

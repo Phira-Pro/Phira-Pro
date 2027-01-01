@@ -158,8 +158,8 @@ impl HistoryPage {
                 let w = area.w;
                 let mut y = 0.;
                 if self.course_records.is_empty() {
-                    ui.text("暂无保存的课题成绩").pos(w / 2., 0.2).anchor(0.5, 0.5).size(0.5).draw();
-                    ui.text("在课题结算中点击保存成绩，或在牌子页面点击确定")
+                    ui.text("No saved course scores").pos(w / 2., 0.2).anchor(0.5, 0.5).size(0.5).draw();
+                    ui.text("Save a score on the course results screen, or confirm it on the badge page")
                         .pos(w / 2., 0.28)
                         .anchor(0.5, 0.5)
                         .size(0.34)
@@ -308,7 +308,7 @@ impl Page for HistoryPage {
                 ui,
                 Rect::new(cr.right() - 0.26, -ui.top + 0.04, 0.26, 0.09),
                 t,
-                if self.course { "单曲成绩" } else { "课题成绩" },
+                if self.course { "Single scores" } else { "Course scores" },
                 0.42,
                 self.course,
             );

@@ -136,7 +136,7 @@ public class MainActivity extends AppCompatActivity {
                         out.write(buffer, 0, read);
                     }
                 }
-                return "下载/PhiraPro/" + displayName;
+                return "Downloads/PhiraPro/" + displayName;
             }
             File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "PhiraPro");
             if (!dir.isDirectory() && !dir.mkdirs()) {

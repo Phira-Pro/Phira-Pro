@@ -38,13 +38,13 @@ impl LinkedFiles {
                 files.push(path);
             }
         }
-        ensure!(files.iter().any(|p| p.strip_prefix(&root).is_ok_and(|p| p.components().next().is_some_and(|c| c.as_os_str().eq_ignore_ascii_case("resources")))), "请选择包含 Resources 的 RPE 主目录");
+        ensure!(files.iter().any(|p| p.strip_prefix(&root).is_ok_and(|p| p.components().next().is_some_and(|c| c.as_os_str().eq_ignore_ascii_case("resources")))), "Choose the RPE root folder that contains Resources");
         let mut next = HashMap::new(); let mut entries = Vec::new();
         for file in files {
-            ensure!(entries.len() < 20000, "RPE 目录文件数量过多");
+            ensure!(entries.len() < 20000, "Too many files in the RPE folder");
             let path = file.strip_prefix(&root)?.to_string_lossy().replace('\\', "/");
             let length = fs::metadata(&file)?.len();
-            ensure!(length <= MAX_FILE, "RPE 素材超过单文件大小限制");
+            ensure!(length <= MAX_FILE, "An RPE asset exceeds the per-file size limit");
             let hash = file_hash(&file)?;
             next.insert(hash.clone(), Reference { root: root.clone(), path: path.clone(), length });
             entries.push(json!({"path":path,"hash":hash,"length":length}));
@@ -54,22 +54,22 @@ impl LinkedFiles {
     fn install(&mut self, selection: Selection) -> Result<Value> {
         let mut next = self.references.clone(); next.extend(selection.references);
         let bytes = serde_json::to_vec(&next)?;
-        ensure!(bytes.len() <= 32 * 1024 * 1024, "关联目录索引过大");
+        ensure!(bytes.len() <= 32 * 1024 * 1024, "Linked folder index too large");
         atomic_write(&self.index, &bytes)?;
         self.references = next;
         self.verified.lock().unwrap().clear();
         Ok(selection.description)
     }
     fn scan(root: &Path, folder: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
-        ensure!(folder.strip_prefix(root)?.components().count() <= 32, "RPE 目录层级过深");
+        ensure!(folder.strip_prefix(root)?.components().count() <= 32, "RPE folder nesting is too deep");
         for item in fs::read_dir(folder)? {
             let item = item?; let kind = item.file_type()?;
             if kind.is_symlink() { continue; }
             let path = item.path();
-            ensure!(path.canonicalize()?.starts_with(root), "RPE 资源超出所选目录");
+            ensure!(path.canonicalize()?.starts_with(root), "RPE asset is outside the selected folder");
             if kind.is_dir() { Self::scan(root, &path, files)?; }
             else if kind.is_file() { files.push(path); }
-            ensure!(files.len() <= 20000, "RPE 目录文件数量过多");
+            ensure!(files.len() <= 20000, "Too many files in the RPE folder");
         }
         Ok(())
     }
@@ -123,23 +123,23 @@ impl DirectoryPicker {
         if action == "available" { return Ok(json!({"available":cfg!(target_os = "windows")})); }
         if action == "status" {
             let mut pending = self.pending.lock().unwrap();
-            let (current, result) = pending.as_ref().context("目录选择已结束")?;
-            ensure!(Some(current.as_str()) == id, "无效的目录选择请求");
+            let (current, result) = pending.as_ref().context("Folder selection has ended")?;
+            ensure!(Some(current.as_str()) == id, "Invalid folder selection request");
             let result = result.clone(); if result["pending"] != true { pending.take(); }
             return Ok(result);
         }
         ensure!(action == "pick", "Unsupported directory action");
         #[cfg(target_os = "windows")]
         {
-            let mut pending = self.pending.lock().unwrap(); ensure!(pending.is_none(), "请先完成当前目录选择");
+            let mut pending = self.pending.lock().unwrap(); ensure!(pending.is_none(), "Finish the current folder selection first");
             let id = uuid::Uuid::new_v4().to_string(); *pending = Some((id.clone(), json!({"pending":true})));
             let slot = self.pending.clone();
             std::thread::spawn(move || {
-                let result = match rfd::FileDialog::new().set_title("关联 RPE 主目录").pick_folder() {
+                let result = match rfd::FileDialog::new().set_title("Link RPE root folder").pick_folder() {
                     None => json!({"cancelled":true}),
                     Some(root) => match LinkedFiles::prepare(&root).and_then(|selection| files.lock().unwrap().install(selection)) {
                         Ok(result) => json!({"selection":result}),
-                        Err(_) => json!({"error":"无法关联该目录，请选择包含 Resources 的 RPE 主目录，检查读取权限及文件大小"}),
+                        Err(_) => json!({"error":"Couldn't link that folder; choose the RPE root folder that contains Resources and check read permissions and file sizes"}),
                     },
                 };
                 if let Some((_, value)) = slot.lock().unwrap().as_mut() { *value = result; }
@@ -147,7 +147,7 @@ impl DirectoryPicker {
             return Ok(json!({"id":id}));
         }
         #[cfg(not(target_os = "windows"))]
-        { let _ = files; anyhow::bail!("当前平台不支持关联目录") }
+        { let _ = files; anyhow::bail!("This platform doesn't support linking folders") }
     }
 }
 

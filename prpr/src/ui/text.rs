@@ -34,14 +34,14 @@ pub fn set_multilingual_fallback(font: FontArc) {
 /// Reject invalid line metrics before glyph layout divides by font height.
 /// Parsing an SFNT alone does not guarantee that it can be rasterized safely.
 pub fn parse_font(bytes: Vec<u8>) -> anyhow::Result<FontArc> {
-    let font = FontArc::try_from_vec(bytes).map_err(|_| anyhow::anyhow!("无效或不支持的字体，请使用 TTF / OTF"))?;
+    let font = FontArc::try_from_vec(bytes).map_err(|_| anyhow::anyhow!("Invalid or unsupported font; use TTF / OTF"))?;
     let metrics = [
         font.ascent_unscaled(),
         font.descent_unscaled(),
         font.line_gap_unscaled(),
         font.height_unscaled(),
     ];
-    anyhow::ensure!(metrics.iter().all(|n| n.is_finite()) && font.height_unscaled() > 0. && font.glyph_count() > 0, "字体度量无效，无法安全显示");
+    anyhow::ensure!(metrics.iter().all(|n| n.is_finite()) && font.height_unscaled() > 0. && font.glyph_count() > 0, "Invalid font metrics; it can't be displayed safely");
     Ok(font)
 }
 

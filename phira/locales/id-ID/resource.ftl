@@ -1,0 +1,3 @@
+
+chap-c1 = Peninggalan Masa Depan
+chap-c1-intro = Pada tahun 137 (M), sebuah peristiwa ajaib terjadi di tanah Phira. Langit terbelah saat bangunan dan mesin yang tak terhitung jumlahnya jatuh ke bumi, membawa sesuatu yang hanya bisa disebut artefak magis dari masa depan. Hal ini membuat benua dilanda panik dan kekacauan...

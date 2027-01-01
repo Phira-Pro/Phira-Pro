@@ -84,7 +84,7 @@ impl HotkeyPage {
     }
 }
 impl Page for HotkeyPage {
-    fn label(&self) -> Cow<'static, str> { "热键管理".into() }
+    fn label(&self) -> Cow<'static, str> { "Hotkeys".into() }
     fn update(&mut self, s: &mut SharedState) -> Result<()> {
         self.scroll.update(s.t);
         if self.capture {
@@ -136,7 +136,7 @@ impl Page for HotkeyPage {
             ui.dx(r.x); ui.dy(r.y);
             self.scroll.render(ui, |ui| {
                 let w = r.w - 0.03;
-                ui.text("点击键盘选择按键，再选择下方操作。设置会自动保存。").size(0.34).pos(0.01,0.01).draw();
+                ui.text("Click a key on the keyboard, then pick an action below. Changes save automatically.").size(0.34).pos(0.01,0.01).draw();
                 let unit = w / 23.;
                 let row_h = 0.085;
                 for (key,grid,button) in &mut self.keys {
@@ -147,19 +147,19 @@ impl Page for HotkeyPage {
                     }
                 }
                 let mut y = 0.065+6.25*row_h;
-                ui.text(format!("{}：{}", label(self.selected),bindings.action(self.selected).label())).size(0.38).pos(0.,y).draw();
+                ui.text(format!("{}: {}", label(self.selected),bindings.action(self.selected).label())).size(0.38).pos(0.,y).draw();
                 y += 0.06;
                 for (i,button) in self.actions.iter_mut().enumerate() {
                     button.render_text(ui,Rect::new(i as f32*w/6.,y,w/6.-0.008,0.07),t,Action::ALL[i].label(),0.28,bindings.action(self.selected)==Action::ALL[i]);
                 }
                 y += 0.085;
-                self.rebind.render_text(ui,Rect::new(0.,y,w*0.32,0.07),t,if self.capture { "按键或点击键盘" } else { "修改为其他按键" },0.3,false);
-                self.remove.render_text(ui,Rect::new(w*0.34,y,w*0.30,0.07),t,"删除此热键",0.3,false);
-                self.restore.render_text(ui,Rect::new(w*0.66,y,w*0.33,0.07),t,"恢复全部默认",0.3,false);
+                self.rebind.render_text(ui,Rect::new(0.,y,w*0.32,0.07),t,if self.capture { "Press a key" } else { "Rebind" },0.3,false);
+                self.remove.render_text(ui,Rect::new(w*0.34,y,w*0.30,0.07),t,"Remove hotkey",0.3,false);
+                self.restore.render_text(ui,Rect::new(w*0.66,y,w*0.33,0.07),t,"Restore defaults",0.3,false);
                 y += 0.09;
-                ui.text("音符判定需要开启键盘模式。跳转操作仅在允许交互时生效。").size(0.3).pos(0.,y).draw();
+                ui.text("Note judgement needs keyboard mode. Navigation only works where interaction is allowed.").size(0.3).pos(0.,y).draw();
                 y += 0.055;
-                ui.text("默认热键和自定义热键（点击编辑）").size(0.36).pos(0.,y).draw();
+                ui.text("Default and custom hotkeys (click to edit)").size(0.36).pos(0.,y).draw();
                 y += 0.06;
                 for (key,button) in &mut self.rows {
                     button.render_text(ui,Rect::new(0.,y,w,0.065),t,&format!("{}    {}",label(*key),bindings.action(*key).label()),0.32,*key==self.selected);

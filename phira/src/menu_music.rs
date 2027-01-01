@@ -149,7 +149,7 @@ impl MenuMusic {
                         .iter()
                         .find(|c| &c.local_path == p)
                         .map(|c| c.info.name.clone())
-                        .unwrap_or("谱面已移除".into()),
+                        .unwrap_or("Chart removed".into()),
                 )
             })
             .collect()
@@ -187,7 +187,7 @@ impl MenuMusic {
             .as_ref()
             .and_then(|id| get_data().collection_uuids().iter().find(|u| u.to_string() == *id))
             .map(|id| get_data().collection_info(id).name.clone())
-            .unwrap_or("全部本地谱面".into())
+            .unwrap_or("All local charts".into())
     }
     pub fn cycle_playlist(&mut self) -> Result<()> {
         if self.custom {

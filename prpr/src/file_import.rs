@@ -3,19 +3,19 @@ use anyhow::{Context, Result};
 use std::{fs::{self, File, OpenOptions}, io::{self, Write}, path::{Path, PathBuf}};
 
 pub(crate) fn prepare(source: &Path, temporary: &Path) -> Result<PathBuf> {
-    let mut input = File::open(source).context("无法打开所选文件")?;
-    anyhow::ensure!(input.metadata()?.is_file(), "所选项目不是文件");
-    fs::create_dir_all(temporary).context("无法创建导入临时目录")?;
+    let mut input = File::open(source).context("Couldn't open the selected file")?;
+    anyhow::ensure!(input.metadata()?.is_file(), "The selected item is not a file");
+    fs::create_dir_all(temporary).context("Couldn't create the import temp directory")?;
     // UIDocumentPicker's asCopy/Import mode already owns a copy in our sandbox.
     // Reuse it: a second copy can exhaust storage for a batch archive.
     if source.canonicalize()?.starts_with(temporary.canonicalize()?) {
         return Ok(source.to_path_buf());
     }
     let target = temporary.join(format!("phira-import-{}", uuid::Uuid::new_v4()));
-    let mut output = OpenOptions::new().write(true).create_new(true).open(&target).context("无法创建导入临时文件")?;
+    let mut output = OpenOptions::new().write(true).create_new(true).open(&target).context("Couldn't create the import temp file")?;
     let copied = (|| -> Result<()> {
-        io::copy(&mut input, &mut output).context("复制所选文件失败，请检查可用存储空间")?;
-        output.flush().context("写入导入临时文件失败")?;
+        io::copy(&mut input, &mut output).context("Failed to copy the selected file; check available storage")?;
+        output.flush().context("Failed to write the import temp file")?;
         Ok(())
     })();
     drop(output);

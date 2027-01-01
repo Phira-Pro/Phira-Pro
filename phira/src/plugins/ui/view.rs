@@ -100,7 +100,7 @@ pub(super) struct Paint(pub Color);
 
 impl<'de> Deserialize<'de> for Paint {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let invalid = || serde::de::Error::custom("颜色应为 RGB 整数、#RRGGBB 或 #RRGGBBAA");
+        let invalid = || serde::de::Error::custom("Colors must be an RGB integer, #RRGGBB, or #RRGGBBAA");
         let rgba = match Value::deserialize(d)? {
             Value::Number(n) => (n.as_u64().filter(|n| *n <= 0xffffff).ok_or_else(invalid)? as u32) << 8 | 255,
             Value::String(s) => {
@@ -236,11 +236,11 @@ impl Placement {
 }
 
 fn check_rect([x, y, w, h]: [f32; 4], anchor: [f32; 2], line: bool) -> Result<()> {
-    ensure!(x.abs() <= 8. && y.abs() <= 8. && anchor.into_iter().all(|v| (0. ..=1.).contains(&v)), "rect 偏移或 anchor 超出范围");
+    ensure!(x.abs() <= 8. && y.abs() <= 8. && anchor.into_iter().all(|v| (0. ..=1.).contains(&v)), "rect offset or anchor is out of range");
     if line {
-        ensure!(w.abs() <= 4. && h.abs() <= 4. && w.hypot(h) >= 0.001, "线段长度无效");
+        ensure!(w.abs() <= 4. && h.abs() <= 4. && w.hypot(h) >= 0.001, "Invalid line segment length");
     } else {
-        ensure!((0.001..=4.).contains(&w) && (0.001..=4.).contains(&h), "rect 宽高应在 0.001–4 之间");
+        ensure!((0.001..=4.).contains(&w) && (0.001..=4.).contains(&h), "rect width and height must be between 0.001 and 4");
     }
     Ok(())
 }
@@ -373,68 +373,68 @@ impl Builder<'_> {
         depth: u8,
         ancestor: Option<usize>,
     ) -> Result<()> {
-        ensure!(depth <= 6, "最多嵌套 6 层 group");
+        ensure!(depth <= 6, "Groups can be nested at most 6 levels deep");
         for item in items {
             self.count += 1;
-            ensure!(self.count <= self.max_nodes, "界面节点超过 {} 个", self.max_nodes);
-            let mut node: Node = serde_json::from_value(item).with_context(|| format!("节点 #{}", self.count))?;
+            ensure!(self.count <= self.max_nodes, "UI exceeds the limit of {} nodes", self.max_nodes);
+            let mut node: Node = serde_json::from_value(item).with_context(|| format!("Node #{}", self.count))?;
             let kind = node.kind;
             if node.scroll_factor != 0. {
                 ensure!(
                     self.can_interact && self.permissions.button_effects && kind == Kind::Rect && node.scroll_factor.abs() <= 4.,
-                    "scroll_factor 仅支持 v7 菜单前景的矩形，范围为 -4 到 4"
+                    "scroll_factor only supports v7 menu foreground rects in the range -4 to 4"
                 );
             }
             check_rect(node.rect, node.anchor, kind == Kind::Line)?;
-            ensure!((0. ..=1.).contains(&node.alpha) && (0. ..=1.).contains(&node.value), "alpha 和 value 应在 0–1 之间");
-            ensure!((0.1..=2.).contains(&node.size) && node.align.iter().all(|v| (0. ..=1.).contains(v)), "文字 size 或 align 无效");
-            ensure!((0. ..=2.).contains(&node.radius) && (0.001..=0.1).contains(&node.stroke), "radius 或 stroke 无效");
+            ensure!((0. ..=1.).contains(&node.alpha) && (0. ..=1.).contains(&node.value), "alpha and value must be between 0 and 1");
+            ensure!((0.1..=2.).contains(&node.size) && node.align.iter().all(|v| (0. ..=1.).contains(v)), "Invalid text size or align");
+            ensure!((0. ..=2.).contains(&node.radius) && (0.001..=0.1).contains(&node.stroke), "Invalid radius or stroke");
             let chars = node.text.chars().count();
             self.chars += chars;
-            ensure!(chars <= 512 && self.chars <= 4096, "文字长度超限");
+            ensure!(chars <= 512 && self.chars <= 4096, "Text is too long");
             if kind.interactive() {
-                ensure!(self.can_interact, "交互节点仅限菜单前景，且需要 ui.interact");
-                ensure!(!node.id.trim().is_empty() && node.id.len() <= 64 && self.ids.insert(node.id.clone()), "交互 id 为空、过长或重复");
+                ensure!(self.can_interact, "Interactive nodes are only allowed in the menu foreground and require ui.interact");
+                ensure!(!node.id.trim().is_empty() && node.id.len() <= 64 && self.ids.insert(node.id.clone()), "Interactive id is empty, too long, or duplicated");
             }
             if node.hit_circle || node.hover.is_some() || !node.scroll.is_empty() {
-                ensure!(kind == Kind::Button && self.permissions.button_effects, "按钮扩展需要 API v7 的交互按钮");
-                ensure!(node.scroll.is_empty() || (!node.scroll.trim().is_empty() && node.scroll.len() <= 64), "scroll 标识需要 1–64 字节");
+                ensure!(kind == Kind::Button && self.permissions.button_effects, "Button effects require an API v7 interactive button");
+                ensure!(node.scroll.is_empty() || (!node.scroll.trim().is_empty() && node.scroll.len() <= 64), "scroll id must be 1–64 bytes");
             }
             if let Some(dest) = node.open {
-                ensure!(kind == Kind::Button && ((self.home && dest.legacy()) || self.permissions.navigation), "open 需要按钮和 navigation 权限");
+                ensure!(kind == Kind::Button && ((self.home && dest.legacy()) || self.permissions.navigation), "open requires a button and the navigation permission");
                 ensure!(
                     self.home || !matches!(dest, Destination::Event | Destination::Message | Destination::Profile),
-                    "活动、消息与个人资料仅能从首页打开"
+                    "Events, messages, and profile can only be opened from the home page"
                 );
                 if dest.chart() || matches!(dest, Destination::Search | Destination::ModSearch) {
-                    ensure!(self.permissions.library, "谱库操作需要 library.read");
+                    ensure!(self.permissions.library, "Library actions require library.read");
                 }
-                ensure!(dest != Destination::ModSearch || super::mods::SUPPORTED, "此客户端使用原生模组页");
+                ensure!(dest != Destination::ModSearch || super::mods::SUPPORTED, "This client uses the native mods page");
                 if dest.chart() {
-                    ensure!(library::known(&node.chart), "请使用当前谱库返回的 chart 标识");
+                    ensure!(library::known(&node.chart), "Use the chart ids returned by the current library");
                 }
                 if dest == Destination::Page {
                     ensure!(
                         !node.route.trim().is_empty() && node.route.chars().count() <= 32 && !node.route.chars().any(char::is_control),
-                        "route 需要 1–32 个字符"
+                        "route must be 1–32 characters"
                     );
                 }
             }
-            ensure!(node.chart.is_empty() || node.open.is_some_and(Destination::chart), "chart 仅用于选曲或游玩");
-            ensure!(node.mods.is_none() || node.open == Some(Destination::Play), "mods 仅用于直接游玩");
-            ensure!(node.route.is_empty() || node.open == Some(Destination::Page), "route 仅用于 page");
-            ensure!(node.animate.is_none() || self.permissions.animation, "animate 需要 ui.animation");
+            ensure!(node.chart.is_empty() || node.open.is_some_and(Destination::chart), "chart only applies to chart selection or play");
+            ensure!(node.mods.is_none() || node.open == Some(Destination::Play), "mods only apply to direct play");
+            ensure!(node.route.is_empty() || node.open == Some(Destination::Page), "route only applies to page");
+            ensure!(node.animate.is_none() || self.permissions.animation, "animate requires ui.animation");
             if kind == Kind::Clock {
-                ensure!(self.permissions.menu_widgets && self.menu, "clock 只支持 v7 菜单");
+                ensure!(self.permissions.menu_widgets && self.menu, "clock only supports v7 menus");
             }
             if let Some([x, y, w, h]) = node.region {
                 ensure!(
                     self.permissions.menu_widgets && self.menu && kind == Kind::Image && matches!(node.fit, Fit::Stretch),
-                    "region 需要 v7 菜单图片和 stretch 缩放"
+                    "region requires a v7 menu image with stretch scaling"
                 );
                 ensure!(
                     x >= 0. && y >= 0. && w >= 1. / 4096. && h >= 1. / 4096. && x + w <= 1.000001 && y + h <= 1.000001,
-                    "region 超出图片范围或区域过小"
+                    "region is outside the image or too small"
                 );
             }
             if kind == Kind::Image {
@@ -445,7 +445,7 @@ impl Builder<'_> {
                         .strip_prefix("cover:")
                         .or_else(|| node.image.strip_prefix("backdrop:"))
                         .is_some_and(library::known);
-                ensure!(cover || assets::known(&node.image, self.menu, self.images), "无效图片名称：{}", node.image);
+                ensure!(cover || assets::known(&node.image, self.menu, self.images), "Invalid image name: {}", node.image);
             }
             let rect = place(parent, node.rect, node.anchor);
             node.alpha *= alpha;
@@ -454,16 +454,16 @@ impl Builder<'_> {
             if let Some(spec) = node.scroll_list.take() {
                 ensure!(
                     self.can_interact && self.permissions.button_effects && kind == Kind::Group && node.clip,
-                    "scroll_list 需要 v7 菜单前景、ui.interact 和 clip 分组"
+                    "scroll_list requires the v7 menu foreground, ui.interact, and a clip group"
                 );
-                ensure!(spec.valid() && self.timeline.list.is_none(), "scroll_list 参数无效或重复");
+                ensure!(spec.valid() && self.timeline.list.is_none(), "Invalid or duplicate scroll_list parameters");
                 self.timeline.list = Some((track.expect("clipped group has a track"), spec));
             }
             if kind == Kind::Group {
                 let clip = if node.clip && !animated { intersect(clip, rect) } else { clip };
                 self.append(dst, node.children, rect, clip, node.alpha, depth + 1, track)?;
             } else {
-                ensure!(node.children.is_empty() && !node.clip, "children / clip 仅用于 group");
+                ensure!(node.children.is_empty() && !node.clip, "children / clip only apply to group");
                 if node.alpha > 0. && clip.w > 0. && clip.h > 0. && (animated || kind == Kind::Line || rect.overlaps(&clip)) {
                     dst.push(Element {
                         hovered: false,
@@ -494,30 +494,30 @@ impl View {
         let page = screen.page;
         let menu = screen.menu();
         if let Some(state) = &out.state {
-            ensure!(state.is_object() && serde_json::to_vec(state)?.len() <= 8192, "state 必须是 8 KiB 以内的对象");
+            ensure!(state.is_object() && serde_json::to_vec(state)?.len() <= 8192, "state must be an object within 8 KiB");
         }
         if !out.slots.is_empty() || out.row_h.is_some() || out.replace_home {
-            ensure!(menu && permissions.layout, "修改原生布局需要 ui.layout 且仅限菜单");
+            ensure!(menu && permissions.layout, "Changing the native layout requires ui.layout and only works in menus");
         }
-        ensure!(!out.replace_home || page == "home" && permissions.interact, "replace_home 仅限首页且需要 ui.interact");
+        ensure!(!out.replace_home || page == "home" && permissions.interact, "replace_home only applies to the home page and requires ui.interact");
         if out.replace_page || !out.hide.is_empty() {
-            ensure!(permissions.override_ui && matches!(page, "home" | "library"), "替换页面或隐藏控件需要 ui.override 且仅限首页和谱库");
-            ensure!(!out.replace_page || permissions.interact, "替换页面需要 ui.interact");
+            ensure!(permissions.override_ui && matches!(page, "home" | "library"), "Replacing pages or hiding widgets requires ui.override and is limited to home and library");
+            ensure!(!out.replace_page || permissions.interact, "Replacing a page requires ui.interact");
             for name in &out.hide {
                 ensure!(
                     name == "title"
                         || slot_names(page).contains(&name.as_str())
                         || matches!((page, name.as_str()), ("home", "user") | ("library", "tabs")),
-                    "未知组件 {page}.{name}"
+                    "Unknown widget {page}.{name}"
                 );
             }
         }
-        ensure!(menu || out.behind.is_empty(), "behind 仅限菜单");
+        ensure!(menu || out.behind.is_empty(), "behind only applies to menus");
         if let Some(h) = out.row_h {
-            ensure!(matches!(page, "history" | "blacklist") && (0.05..=0.2).contains(&h), "row_h 仅限历史或黑名单，范围 0.05–0.2");
+            ensure!(matches!(page, "history" | "blacklist") && (0.05..=0.2).contains(&h), "row_h only applies to history or blacklist, range 0.05–0.2");
         }
         for (name, slot) in &out.slots {
-            ensure!(slot_names(page).contains(&name.as_str()), "未知槽位 {page}.{name}");
+            ensure!(slot_names(page).contains(&name.as_str()), "Unknown slot {page}.{name}");
             check_rect(slot.rect, slot.anchor, false)?;
             let [_, _, w, h] = slot.rect;
             let (min_w, min_h) = match name.as_str() {
@@ -526,7 +526,7 @@ impl View {
                 "event" | "respack" | "search" | "multi" => (0.16, 0.09),
                 _ => (0.04, 0.04),
             };
-            ensure!(w >= min_w && h >= min_h && w <= 2., "槽位 {name} 尺寸超出范围");
+            ensure!(w >= min_w && h >= min_h && w <= 2., "Slot {name} size is out of range");
         }
         let mut view = Self {
             slots: out.slots,

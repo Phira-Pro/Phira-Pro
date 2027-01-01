@@ -170,7 +170,7 @@ impl ReplayScene {
         Ok(())
     }
     pub async fn new(path: PathBuf) -> Result<Self> {
-        let replay = replay::load(&path).context("读取回放失败")?;
+        let replay = replay::load(&path).context("Failed to read the replay")?;
         replay.ensure_playable()?;
         let binding = replay::library::all()?
             .into_iter()
@@ -180,20 +180,20 @@ impl ReplayScene {
         let candidates = crate::get_data().charts.iter().map(|c| c.local_path.clone()).collect::<Vec<_>>();
         match replay::library::match_chart(&replay, binding.as_deref(), &candidates).await? {
             replay::library::Match::Found(local, verified) => Self::new_bound(path, local, verified).await,
-            replay::library::Match::WrongVersion => anyhow::bail!("谱面版本不一致；请到设置 → 谱面 → 回放文件管理关联录制时的谱面"),
-            replay::library::Match::WrongAudio => anyhow::bail!("谱面内容一致，但音乐版本与回放不一致"),
-            replay::library::Match::WrongServer => anyhow::bail!("回放所属谱面服务器与当前服务器不一致"),
-            replay::library::Match::Missing => anyhow::bail!("缺少回放所需谱面；请到设置 → 谱面 → 回放文件管理下载或关联谱面"),
+            replay::library::Match::WrongVersion => anyhow::bail!("Chart version mismatch; go to Settings → Charts → Replay files to link the chart used for recording"),
+            replay::library::Match::WrongAudio => anyhow::bail!("Chart content matches, but the music version differs from the replay"),
+            replay::library::Match::WrongServer => anyhow::bail!("The replay's chart server differs from the current server"),
+            replay::library::Match::Missing => anyhow::bail!("The chart this replay needs is missing; go to Settings → Charts → Replay files to download or link it"),
         }
     }
     pub async fn new_bound(path: PathBuf, local_path: String, verified: bool) -> Result<Self> {
-        let replay = replay::load(&path).context("读取回放失败")?;
+        let replay = replay::load(&path).context("Failed to read the replay")?;
         replay.ensure_playable()?;
         let mut fs = fs_from_path(&local_path)?;
         let mut info = prpr::fs::load_info(fs.as_mut()).await?;
         playback::verify_content(&replay, fs.as_mut(), &info).await?;
         if !verified {
-            prpr::scene::show_message("旧回放未记录内容指纹，当前谱面关联未校验").warn();
+            prpr::scene::show_message("Old replay has no content fingerprint; the chart link was not verified").warn();
         }
 
         info.id = match &replay.chart {
@@ -430,7 +430,7 @@ impl ReplayScene {
     fn control(&mut self, i: usize) {
         use replay::transport::{error_index, frame_step};
         if matches!(i, 10 | 15 | 16 | 17) && self.playback.replay.touches.is_empty() {
-            prpr::scene::show_message("该回放未记录触点，无法显示或调整触点").warn();
+            prpr::scene::show_message("This replay has no recorded touches; they can't be shown or adjusted").warn();
             return;
         }
         match i {
@@ -457,14 +457,14 @@ impl ReplayScene {
                     self.b = Some(self.current);
                     self.looping = true;
                 } else {
-                    prpr::scene::show_message("先设置 A，再在至少 50ms 后设置 B").warn();
+                    prpr::scene::show_message("Set A first, then set B at least 50 ms later").warn();
                 }
             }
             9 => {
                 if self.a.is_some() && self.b.is_some() {
                     self.looping = !self.looping;
                 } else {
-                    prpr::scene::show_message("先设置 A 和 B，再启用循环").warn();
+                    prpr::scene::show_message("Set A and B before enabling the loop").warn();
                 }
             }
             10 => self.fingers = !self.fingers,
@@ -477,11 +477,11 @@ impl ReplayScene {
                     self.playing = false;
                 } else {
                     prpr::scene::show_message(if self.errors.is_empty() {
-                        "回放没有 BAD / MISS"
+                        "The replay has no BAD / MISS"
                     } else if i == 13 {
-                        "已经是最后一处失误"
+                        "This is the last miss"
                     } else {
-                        "没有更早的失误"
+                        "No earlier miss"
                     });
                 }
             }
@@ -489,7 +489,7 @@ impl ReplayScene {
                 if self.playback.replay.settings.is_some() {
                     self.ranges = !self.ranges;
                 } else {
-                    prpr::scene::show_message("旧回放未记录判定配置，无法显示原始判定范围").warn();
+                    prpr::scene::show_message("Old replay has no judgement config; the original judgement windows can't be shown").warn();
                 }
             }
             15 => self.finger_ids = !self.finger_ids,
@@ -715,7 +715,7 @@ impl Scene for ReplayScene {
             ui,
             panel_cell(7, 1, -ui.top + 0.065, 0.055),
             t,
-            if self.controls_visible { "隐藏控制" } else { "显示控制" },
+            if self.controls_visible { "Hide controls" } else { "Show controls" },
             0.30,
             false,
         );
@@ -742,20 +742,20 @@ impl Scene for ReplayScene {
         }
         let cy = y + 0.062;
         let bh = 0.067;
-        self.btn_back.render_text(ui, panel_cell(0, 1, cy, bh), t, "返回", 0.34, false);
+        self.btn_back.render_text(ui, panel_cell(0, 1, cy, bh), t, "Back", 0.34, false);
         self.btn_play
-            .render_text(ui, panel_cell(1, 1, cy, bh), t, if self.playing { "暂停" } else { "播放" }, 0.34, false);
-        for (i, label) in [(0, "重播"), (1, "−5s"), (2, "+5s")] {
+            .render_text(ui, panel_cell(1, 1, cy, bh), t, if self.playing { "Pause" } else { "Play" }, 0.34, false);
+        for (i, label) in [(0, "Restart"), (1, "−5s"), (2, "+5s")] {
             self.controls[i].render_text(ui, panel_cell(i + 2, 1, cy, bh), t, label, 0.34, false);
         }
         self.rate.render(ui, panel_cell(5, 1, cy, bh), t);
-        self.controls[12].render_text(ui, panel_cell(6, 1, cy, bh), t, "上个失误", 0.33, false);
-        self.controls[13].render_text(ui, panel_cell(7, 1, cy, bh), t, "下个失误", 0.33, false);
+        self.controls[12].render_text(ui, panel_cell(6, 1, cy, bh), t, "Previous miss", 0.33, false);
+        self.controls[13].render_text(ui, panel_cell(7, 1, cy, bh), t, "Next miss", 0.33, false);
         self.controls[11].render_text(
             ui,
             panel_cell(7, 1, cy + 0.09, bh),
             t,
-            if self.expanded { "收起分析" } else { "展开分析" },
+            if self.expanded { "Collapse analysis" } else { "Expand analysis" },
             0.33,
             self.expanded,
         );
@@ -766,13 +766,13 @@ impl Scene for ReplayScene {
             .size(0.31)
             .max_width(panel_cell(5, 2, cy, bh).w)
             .draw();
-        let name = self.playback.replay.meta.player.as_deref().unwrap_or("玩家未记录");
+        let name = self.playback.replay.meta.player.as_deref().unwrap_or("Player not recorded");
         let diff = if self.playback.replay.has_diffs {
             self.playback.replay.judges[..self.playback.judge_idx]
                 .last()
                 .map(|e| {
                     if e.kind == 3 {
-                        "MISS · 无点击误差".into()
+                        "MISS · no tap error".into()
                     } else if self
                         .game_scene
                         .chart
@@ -783,19 +783,19 @@ impl Scene for ReplayScene {
                     {
                         format!("{} {:+.2}ms", kind_name(e.head_grade.unwrap_or(e.kind)), e.diff * 1000.)
                     } else {
-                        format!("{} · 非计时判定", kind_name(e.kind))
+                        format!("{} · untimed judgement", kind_name(e.kind))
                     }
                 })
                 .unwrap_or_default()
         } else {
-            "旧回放：误差未记录".into()
+            "Old replay: error not recorded".into()
         };
         let recorded_rate = if self.playback.replay.has_speed {
-            format!("录制 {:.2}×", self.game_scene.res.config.speed)
+            format!("Recorded {:.2}×", self.game_scene.res.config.speed)
         } else {
-            "录制速度未记录".into()
+            "Recording speed not recorded".into()
         };
-        ui.text(format!("{name} · {recorded_rate} · 观看 {:.2}× · {diff}", self.speed))
+        ui.text(format!("{name} · {recorded_rate} · Viewing {:.2}× · {diff}", self.speed))
             .pos(-0.94, cy + 0.09 + bh / 2.)
             .anchor(0., 0.5)
             .no_baseline()
@@ -806,7 +806,7 @@ impl Scene for ReplayScene {
         if self.expanded {
             let y = cy + 0.18;
             if self.info_mode {
-                self.controls[20].render_text(ui, panel_cell(6, 2, y, 0.065), t, "返回分析", 0.34, true);
+                self.controls[20].render_text(ui, panel_cell(6, 2, y, 0.065), t, "Back to analysis", 0.34, true);
                 let lines = recording_info(&self.playback.replay, &self.game_scene.res.config);
                 let info_width = panel_cell(0, 6, y, bh).w;
                 self.info_scroll.size((info_width, 0.22));
@@ -826,7 +826,7 @@ impl Scene for ReplayScene {
                 self.rate.render_top(ui, t, 1.);
                 return Ok(());
             }
-            let labels = ["−10帧", "−1帧", "+1帧", "+10帧", "设置A", "设置B", "A–B循环", "清除A/B"];
+            let labels = ["−10 frames", "−1 frame", "+1 frame", "+10 frames", "Set A", "Set B", "A–B loop", "Clear A/B"];
             for (n, label) in labels.iter().enumerate() {
                 let index = if n == 7 { 18 } else { n + 3 };
                 self.controls[index].render_text(
@@ -842,19 +842,19 @@ impl Scene for ReplayScene {
                 );
             }
             let y = y + 0.08;
-            let size_label = format!("大小 {:.0}", self.game_scene.res.config.touch_point_size * 1000.);
-            let alpha_label = format!("透明度 {:.0}%", self.game_scene.res.config.touch_point_alpha * 100.);
+            let size_label = format!("Size {:.0}", self.game_scene.res.config.touch_point_size * 1000.);
+            let alpha_label = format!("Opacity {:.0}%", self.game_scene.res.config.touch_point_alpha * 100.);
             for (n, (index, label, active)) in [
-                (10, if self.playback.replay.touches.is_empty() { "触点未记录" } else { "触点" }, self.fingers),
-                (15, "触点ID", self.finger_ids),
+                (10, if self.playback.replay.touches.is_empty() { "Touches not recorded" } else { "Touches" }, self.fingers),
+                (15, "Touch ID", self.finger_ids),
                 (16, size_label.as_str(), false),
                 (17, alpha_label.as_str(), false),
                 (
                     14,
                     if self.playback.replay.settings.is_some() {
-                        "判定范围"
+                        "Judgement range"
                     } else {
-                        "范围未记录"
+                        "Range not recorded"
                     },
                     self.ranges,
                 ),
@@ -865,11 +865,11 @@ impl Scene for ReplayScene {
                 self.controls[*index].render_text(ui, panel_cell(n, if n == 4 { 2 } else { 1 }, y, bh), t, *label, 0.34, *active);
             }
             let frame = if self.playback.replay.frames.is_empty() || self.frame_fallback {
-                "无连续录制帧 · 60Hz参考步长".into()
+                "No consecutive recorded frames · 60 Hz reference step".into()
             } else {
-                format!("录制帧 {}/{}", self.playback.replay.frames.partition_point(|t| *t <= self.current), self.playback.replay.frames.len())
+                format!("Recorded frame {}/{}", self.playback.replay.frames.partition_point(|t| *t <= self.current), self.playback.replay.frames.len())
             };
-            self.controls[20].render_text(ui, panel_cell(6, 2, y, bh), t, "录制信息", 0.34, false);
+            self.controls[20].render_text(ui, panel_cell(6, 2, y, bh), t, "Recording info", 0.34, false);
             ui.text(frame)
                 .pos(0.94, y + 0.078)
                 .anchor(1., 0.)
@@ -885,8 +885,8 @@ impl Scene for ReplayScene {
                     .meta
                     .recorded_at
                     .map(|time| crate::history::Record { time, ..Default::default() }.time_text())
-                    .unwrap_or("时间未记录".into()),
-                self.playback.replay.meta.fingerprint.as_ref().map_or("内容指纹未记录", |_| "已校验谱面内容")
+                    .unwrap_or("Time not recorded".into()),
+                self.playback.replay.meta.fingerprint.as_ref().map_or("Content fingerprint not recorded", |_| "Chart content verified")
             );
             ui.text(info)
                 .pos(-0.94, y + 0.078)
@@ -897,7 +897,7 @@ impl Scene for ReplayScene {
             if self.ranges {
                 let windows = self.game_scene.res.config.judge_windows();
                 ui.text(format!(
-                    "录制窗口(ms)：PERFECT −{:.1}/+{:.1} · GOOD −{:.1}/+{:.1} · BAD −{:.1}/+{:.1}",
+                    "Recording window (ms): PERFECT −{:.1}/+{:.1} · GOOD −{:.1}/+{:.1} · BAD −{:.1}/+{:.1}",
                     windows.early[1] * 1000.,
                     windows.late[1] * 1000.,
                     windows.early[2] * 1000.,
@@ -984,67 +984,67 @@ fn kind_name(kind: u8) -> &'static str {
 }
 
 fn recording_info(replay: &Replay, config: &Config) -> Vec<String> {
-    let on = |v| if v { "开" } else { "关" };
+    let on = |v| if v { "on" } else { "off" };
     let mut lines = vec![
         format!(
-            "玩家：{} · ID {}（文件记录）",
-            replay.meta.player.as_deref().unwrap_or("未记录"),
-            replay.meta.player_id.map_or("未记录".into(), |id| id.to_string())
+            "Player: {} · ID {} (from file)",
+            replay.meta.player.as_deref().unwrap_or("Not recorded"),
+            replay.meta.player_id.map_or("Not recorded".into(), |id| id.to_string())
         ),
         format!(
-            "时间：{}",
+            "Time: {}",
             replay
                 .meta
                 .recorded_at
-                .map_or("未记录".into(), |time| crate::history::Record { time, ..Default::default() }.time_text())
+                .map_or("Not recorded".into(), |time| crate::history::Record { time, ..Default::default() }.time_text())
         ),
-        format!("谱面：{} · {}", replay.meta.name, replay.meta.level),
-        format!("谱面来源：{}", replay.meta.server.as_deref().unwrap_or("未记录 / 本地谱面")),
+        format!("Chart: {} · {}", replay.meta.name, replay.meta.level),
+        format!("Chart source: {}", replay.meta.server.as_deref().unwrap_or("Not recorded / local chart")),
         format!(
-            "谱面版本：{}",
+            "Chart version: {}",
             replay
                 .chart_updated
-                .map_or("更新时间未记录".into(), |time| crate::history::Record { time, ..Default::default() }.time_text())
+                .map_or("Update time not recorded".into(), |time| crate::history::Record { time, ..Default::default() }.time_text())
         ),
         format!(
-            "谱面内容：{} · 音乐：{}",
+            "Chart content: {} · Music: {}",
             if replay.meta.fingerprint.is_some() {
-                "已校验"
+                "Verified"
             } else {
-                "指纹未记录"
+                "Fingerprint not recorded"
             },
             if replay.meta.audio_fingerprint.is_some() {
-                "已校验"
+                "Verified"
             } else {
-                "指纹未记录"
+                "Fingerprint not recorded"
             }
         ),
         format!(
-            "录制速度：{} · 观看速度单独设置",
+            "Recording speed: {} · viewing speed is set separately",
             if replay.has_speed {
                 format!("{:.2}×", config.speed)
             } else {
-                "未记录".into()
+                "Not recorded".into()
             }
         ),
-        format!("录制偏移：{:+.2}ms · Mods：{:?}", replay.offset * 1000., config.mods),
-        format!("数据：{} 条判定 · {} 条触点 · {} 个录制帧", replay.judges.len(), replay.touches.len(), replay.frames.len()),
+        format!("Recording offset: {:+.2} ms · Mods: {:?}", replay.offset * 1000., config.mods),
+        format!("Data: {} judgements · {} touches · {} recorded frames", replay.judges.len(), replay.touches.len(), replay.frames.len()),
     ];
     if let Some(result) = &replay.meta.result {
-        lines.push(format!("原成绩：{:07} · {:.2}% · MAX COMBO {}", result.score, result.accuracy * 100., result.max_combo));
+        lines.push(format!("Original score: {:07} · {:.2}% · MAX COMBO {}", result.score, result.accuracy * 100., result.max_combo));
         if let Some(counts) = result.grade_counts {
             for (id, label) in prpr::judge::visible_grades(result.grading.unwrap_or(replay.grading)) {
-                lines.push(format!("{label}：{}", counts[id]));
+                lines.push(format!("{label}: {}", counts[id]));
             }
         } else {
-            lines.push(format!("PERFECT(含 PERFECT+) / GOOD / BAD / MISS：{:?}", result.counts));
+            lines.push(format!("PERFECT (incl. PERFECT+) / GOOD / BAD / MISS: {:?}", result.counts));
         }
     } else {
-        lines.push("原成绩：未记录".into());
+        lines.push("Original score: not recorded".into());
     }
     if let Some(s) = &replay.settings {
         lines.push(format!(
-            "判定：{} · PERFECT+ {} · 细致判定 {}",
+            "Judgement: {} · PERFECT+ {} · detailed judgement {}",
             if matches!(s.algorithm, prpr::config::JudgeAlgorithm::Phigros) {
                 "Phigros"
             } else {
@@ -1055,46 +1055,46 @@ fn recording_info(replay: &Replay, config: &Config) -> Vec<String> {
         ));
         let windows = config.judge_windows();
         for (i, label) in ["PERFECT+", "PERFECT", "GOOD", "BAD"].iter().enumerate() {
-            lines.push(format!("{label}：−{:.2}ms / +{:.2}ms", windows.early[i] * 1000., windows.late[i] * 1000.));
+            lines.push(format!("{label}: −{:.2}ms / +{:.2}ms", windows.early[i] * 1000., windows.late[i] * 1000.));
         }
         if s.grading.detailed {
             for (i, label) in ["GREAT", "OK", "MEH"].iter().enumerate() {
-                lines.push(format!("{label}：−{:.2}ms / +{:.2}ms", windows.extended_early[i] * 1000., windows.extended_late[i] * 1000.));
+                lines.push(format!("{label}: −{:.2}ms / +{:.2}ms", windows.extended_early[i] * 1000., windows.extended_late[i] * 1000.));
             }
         }
-        lines.push(format!("严格判定 {} · 全屏判定 {} · 去连击分 {}", on(s.strict), on(s.fullscreen), on(s.no_combo_score)));
-        lines.push(format!("黄键保护 {} · 红键保护 {} · 尾判 {}", on(s.drag_protect), on(s.flick_protect), on(s.hold_tail)));
+        lines.push(format!("Strict judgement {} · fullscreen judgement {} · no combo score {}", on(s.strict), on(s.fullscreen), on(s.no_combo_score)));
+        lines.push(format!("Drag protect {} · flick protect {} · hold tail {}", on(s.drag_protect), on(s.flick_protect), on(s.hold_tail)));
         let compensation = if replay.gameplay.as_ref().is_some_and(|settings| settings.input_time_corrected) {
-            "输入延迟补偿"
+            "Input delay compensation"
         } else {
-            "晚侧额外容差"
+            "Extra late-side tolerance"
         };
-        lines.push(format!("{compensation} {:.2}ms，理论值计分 {}", s.late_ms, on(replay.theoretical_score)));
+        lines.push(format!("{compensation} {:.2} ms, theoretical scoring {}", s.late_ms, on(replay.theoretical_score)));
         if matches!(s.algorithm, prpr::config::JudgeAlgorithm::Phigros) {
             let p = &s.phigros;
             lines.push(format!(
-                "黄键窗口 −{:.2}/+{:.2}ms · 红键倍率 −{:.2}/+{:.2}",
+                "Drag window −{:.2}/+{:.2} ms · flick multiplier −{:.2}/+{:.2}",
                 p.drag_sides()[0],
                 p.drag_sides()[1],
                 p.flick_sides()[0],
                 p.flick_sides()[1]
             ));
-            lines.push(format!("点击横向范围 {:.2} · 特殊键范围 {:.2}", p.tap_width, p.special_width));
-            lines.push(format!("BAD 边缘 {:.2} · 收缩倍率 {:.2} · 误差除数 {:.2}", p.bad_edge, p.bad_shrink_factor, p.metric_divisor));
-            lines.push(format!("保护差值 {:.2}ms · Hold 保护 {}帧", p.protection_ms, p.hold_safe_frames));
-            lines.push(format!("Hold 尾部 {:.2}ms · 延迟 Miss {:.2}ms", p.hold_tail_ms, p.hold_delayed_miss_ms));
-            lines.push(format!("特殊键提前 {:.2}ms · 帧补偿 {} · 越界延迟 {}", p.special_early_ms, on(p.frame_compensation), on(p.late_overrun)));
-            lines.push(format!("严格提前窗口 {:?} · 延后窗口 {:?} ms", p.strict_sides()[0], p.strict_sides()[1]));
-            lines.push(format!("滑动速度 {:.3} · 参考 DPI {:.1} · 设备 DPI {:.1}", p.flick_speed, p.flick_dpi, p.device_dpi));
-            lines.push(format!("采样 {:.1}Hz · 位移倍率 {:.2} · 最小投影 {:.3}", p.flick_sample_hz, p.flick_multiplier, p.flick_projection_min));
+            lines.push(format!("Tap width {:.2} · special note width {:.2}", p.tap_width, p.special_width));
+            lines.push(format!("BAD edge {:.2} · shrink factor {:.2} · error divisor {:.2}", p.bad_edge, p.bad_shrink_factor, p.metric_divisor));
+            lines.push(format!("Protection delta {:.2} ms · Hold protection {} frames", p.protection_ms, p.hold_safe_frames));
+            lines.push(format!("Hold tail {:.2} ms · delayed Miss {:.2} ms", p.hold_tail_ms, p.hold_delayed_miss_ms));
+            lines.push(format!("Special note early {:.2} ms · frame compensation {} · overrun delay {}", p.special_early_ms, on(p.frame_compensation), on(p.late_overrun)));
+            lines.push(format!("Strict early window {:?} · late window {:?} ms", p.strict_sides()[0], p.strict_sides()[1]));
+            lines.push(format!("Flick speed {:.3} · reference DPI {:.1} · device DPI {:.1}", p.flick_speed, p.flick_dpi, p.device_dpi));
+            lines.push(format!("Sampling {:.1} Hz · displacement factor {:.2} · min projection {:.3}", p.flick_sample_hz, p.flick_multiplier, p.flick_projection_min));
         }
     } else {
-        lines.push("旧格式未记录完整判定配置，不能推断原始判定窗口。".into());
+        lines.push("Old format has no full judgement config; the original windows can't be inferred.".into());
     }
     if let Some(g) = &replay.gameplay {
         let capacity = prpr::config::Config::hp_capacity_for_scale(g.hp_scale);
         lines.push(format!(
-            "血条 {}，禁用回血 {}，扣血 {:.2}×，最大血量 {}，键盘 {}",
+            "Health bar {}, regen disabled {}, damage {:.2}×, max health {}, keyboard {}",
             on(g.hp_mode),
             on(g.hp_disable_healing),
             g.hp_amount,

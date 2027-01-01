@@ -35,7 +35,7 @@ impl ToolsPage {
 
 impl Page for ToolsPage {
     fn label(&self) -> Cow<'static, str> {
-        "问题诊断".into()
+        "Diagnostics".into()
     }
 
     fn enter(&mut self, _: &mut SharedState) -> Result<()> {
@@ -105,13 +105,13 @@ impl Page for ToolsPage {
             for b in &mut self.buttons {
                 b.invalidate();
             }
-            self.buttons[0].render_text(ui, Rect::new(r.x + 0.32, r.y, 0.25, 0.08), t, "清空采样", 0.36, false);
-            self.buttons[1].render_text(ui, Rect::new(r.right() - 0.28, r.y, 0.28, 0.08), t, "导出诊断", 0.36, false);
+            self.buttons[0].render_text(ui, Rect::new(r.x + 0.32, r.y, 0.25, 0.08), t, "Clear samples", 0.36, false);
+            self.buttons[1].render_text(ui, Rect::new(r.right() - 0.28, r.y, 0.28, 0.08), t, "Export diagnostics", 0.36, false);
             self.buttons[3].render_text(
                 ui,
                 Rect::new(r.x, r.y, 0.29, 0.08),
                 t,
-                if prpr::diagnostics::running() { "停止采样" } else { "开始采样" },
+                if prpr::diagnostics::running() { "Stop sampling" } else { "Start sampling" },
                 0.36,
                 prpr::diagnostics::running(),
             );
@@ -120,27 +120,27 @@ impl Page for ToolsPage {
                 Rect::new(r.x + 0.60, r.y, 0.45, 0.08),
                 t,
                 if self.persistent {
-                    "跨页面采样：开"
+                    "Cross-page sampling: on"
                 } else {
-                    "跨页面采样：关"
+                    "Cross-page sampling: off"
                 },
                 0.34,
                 self.persistent,
             );
             ui.text(format!(
-                "{} · {}×{} · 主循环间隔 {:.2}ms / P95 {:.2}ms · {}",
+                "{} · {}×{} · main loop interval {:.2} ms / P95 {:.2} ms · {}",
                 std::env::consts::OS,
                 screen_width(),
                 screen_height(),
                 self.frame_mean,
                 self.frame_p95,
-                if prpr::diagnostics::running() { "采样中" } else { "已停止" }
+                if prpr::diagnostics::running() { "Sampling" } else { "Stopped" }
             ))
             .pos(r.x, r.y + 0.11)
             .size(0.42)
             .max_width(r.w)
             .draw();
-            ui.text(format!("当前 {} 指 · 最多 {} 指 · 系统取消 {} 次", self.sample.active.len(), self.sample.max_fingers, self.sample.cancels))
+            ui.text(format!("Currently {} fingers · max {} · {} cancelled by the system", self.sample.active.len(), self.sample.max_fingers, self.sample.cancels))
                 .pos(r.x, r.y + 0.17)
                 .size(0.43)
                 .draw();
@@ -154,7 +154,7 @@ impl Page for ToolsPage {
                 };
                 let work = recent.iter().map(|f| f.callback_work_ms).sum::<f64>() / recent.len().max(1) as f64;
                 ui.text(format!(
-                    "请求 {} Hz  帧循环 {:.1} Hz  处理 {:.2}ms  偏好 {:.0}/{:.0}/{:.0}",
+                    "Requested {} Hz  frame loop {:.1} Hz  processing {:.2} ms  preference {:.0}/{:.0}/{:.0}",
                     state.requested_hz, hz, work, state.preferred_range[0], state.preferred_range[1], state.preferred_range[2]
                 ))
                 .pos(r.x, r.y + 0.23)
@@ -162,15 +162,15 @@ impl Page for ToolsPage {
                 .max_width(r.w)
                 .draw();
                 let thermal = match state.thermal_state {
-                    0 => "正常",
-                    1 => "轻度",
-                    2 => "严重",
-                    _ => "临界",
+                    0 => "Normal",
+                    1 => "Mild",
+                    2 => "Severe",
+                    _ => "Critical",
                 };
                 ui.text(format!(
-                    "引导式访问 {}  低电量 {}  温控 {}  重试 {}/2  申请 #{}",
-                    if state.guided_access { "开" } else { "关" },
-                    if state.low_power { "开" } else { "关" },
+                    "Guided Access {}  low power {}  thermal {}  retries {}/2  request #{}",
+                    if state.guided_access { "on" } else { "off" },
+                    if state.low_power { "on" } else { "off" },
                     thermal,
                     state.recovery_attempts,
                     state.generation
@@ -183,7 +183,7 @@ impl Page for ToolsPage {
             } else {
                 0.
             };
-            ui.text("多指按住、移动和抬起测试。开启跨页面采样后可返回游玩再导出；记录仅保存在本次运行内存。")
+            ui.text("Test pressing, moving, and lifting multiple fingers. With cross-page sampling on, you can return to play and export later; samples are only kept in this run's memory.")
                 .pos(r.x, r.y + 0.23 + extra)
                 .size(0.32)
                 .max_width(r.w)

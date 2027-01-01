@@ -28,7 +28,7 @@ impl EditorWindow {
         let (errors_tx, errors) = mpsc::channel();
         std::thread::Builder::new().name("rpen-window".into()).spawn(move || {
             if let Err(error) = run(url, profile, receiver) {
-                let _ = errors_tx.send(format!("无法打开 RPEN 编辑器，请检查 Microsoft Edge WebView2 Runtime：{error}"));
+                let _ = errors_tx.send(format!("Couldn't open the RPEN editor; check the Microsoft Edge WebView2 Runtime: {error}"));
             }
         })?;
         Ok(Self { commands, errors })
@@ -50,7 +50,7 @@ fn run(url: String, profile: PathBuf, receiver: mpsc::Receiver<Command>) -> Resu
     builder.with_any_thread(true);
     let mut event_loop = builder.build();
     let builder = WindowBuilder::new()
-        .with_title("Phira Pro 制谱工作台")
+        .with_title("Phira Pro chart editor")
         .with_inner_size(LogicalSize::new(1280., 800.))
         .with_min_inner_size(LogicalSize::new(360., 320.));
     let window = builder.build(&event_loop)?;

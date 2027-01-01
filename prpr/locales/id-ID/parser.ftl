@@ -17,3 +17,16 @@ rotate-events-parse-failed = Gagal mengurai event rotate
 move-events-parse-failed = Gagal mengurai event move
 unexpected-eol = Baris script berakhir secara tidak terduga
 expected-f32 = Harus berupa f32
+
+expected-usize = Harus berupa usize.
+expected-tween = Harus berupa tween.
+no-notes-inserted = Tidak ada note yang dimasukkan ke dalam Chart.
+unknown-command = Perintah tidak dikenal: { $cmd }.
+bp-error = Event BPM (bp) harus berurutan dan berada di awal berkas.
+expected-01 = Harus 0 / 1 (note asli / note palsu).
+unexpected-extra = Konten tambahan tidak terduga: { $next }.
+line-location = Di baris #{ $lid }.
+shader-load-failed = Tidak dapat memuat shader dari { $path }.
+shader-not-found = Tidak dapat menemukan shader prasetel { $shader }.
+effect-location = Pada effect #{ $id }.
+video-load-failed = Gagal membaca video dari { $path }.

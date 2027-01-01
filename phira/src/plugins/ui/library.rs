@@ -182,14 +182,14 @@ pub(crate) fn resolve<'a>(key: &str, charts: &'a [LocalChart]) -> Option<&'a Loc
 impl Catalog {
     fn query(&mut self, start: i64, limit: i64, search: &str, order: &str, filter: Option<Filter>) -> Result<Dynamic, Box<rhai::EvalAltResult>> {
         if self.budget < 2 || !(1..=48).contains(&limit) || start < 0 || search.len() > 256 {
-            return Err("library_query 仅限授权菜单，注意分页范围和查询预算".into());
+            return Err("library_query is only available to permitted menus; watch pagination range and query budget".into());
         }
         self.budget -= 2;
         let desc = order.starts_with('-');
         let column = order.strip_prefix('-').unwrap_or(order);
         let entries = &self.entries;
         if !matches!(column, "default" | "name" | "composer" | "charter" | "level" | "difficulty" | "score" | "accuracy") {
-            return Err("library_query 排序字段无效".into());
+            return Err("Invalid library_query sort field".into());
         }
         let indices = self.sorted.entry(column.to_owned()).or_insert_with(|| {
             let mut indices: Vec<_> = (0..entries.len()).collect();
@@ -240,7 +240,7 @@ pub(crate) fn register(engine: &mut Engine) {
         let min = f.min_difficulty.unwrap_or(f64::MIN);
         let max = f.max_difficulty.unwrap_or(f64::MAX);
         if !min.is_finite() || !max.is_finite() || min > max {
-            return Err("谱面难度范围无效".into());
+            return Err("Invalid chart difficulty range".into());
         }
         LIBRARY.with(|c| c.borrow_mut().query(start, limit, &search, &order, Some(f)))
     });
@@ -248,13 +248,13 @@ pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("library_scores", |key: ImmutableString, order: ImmutableString| match order.as_str() {
         "score" => scores(&key, false),
         "accuracy" => scores(&key, true),
-        _ => Err("library_scores 排序字段无效".into()),
+        _ => Err("Invalid library_scores sort field".into()),
     });
     engine.register_fn("library_get", |key: ImmutableString| -> Result<Dynamic, Box<rhai::EvalAltResult>> {
         LIBRARY.with(|c| {
             let mut c = c.borrow_mut();
             if c.budget == 0 {
-                return Err("library_get 只能在菜单界面预算内调用".into());
+                return Err("library_get can only be called within the menu UI budget".into());
             }
             c.budget -= 1;
             let Some(&i) = c.by_key.get(key.as_str()) else {
@@ -269,7 +269,7 @@ fn scores(key: &str, by_accuracy: bool) -> Result<Dynamic, Box<rhai::EvalAltResu
     LIBRARY.with(|c| {
         let mut c = c.borrow_mut();
         if c.budget < 2 {
-            return Err("library_scores 只能在菜单界面预算内调用".into());
+            return Err("library_scores can only be called within the menu UI budget".into());
         }
         c.budget -= 2;
         let Some(&i) = c.by_key.get(key) else {

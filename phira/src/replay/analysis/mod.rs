@@ -52,8 +52,8 @@ impl Control {
         self.cancelled.store(true, Ordering::Relaxed);
     }
     pub fn check(&self) -> Result<()> {
-        anyhow::ensure!(!self.cancelled.load(Ordering::Relaxed), "分析已取消");
-        anyhow::ensure!(self.started.elapsed().as_secs() < MAX_JOB_SECONDS, "分析超过 120 秒预算，未生成完整结论");
+        anyhow::ensure!(!self.cancelled.load(Ordering::Relaxed), "Analysis cancelled");
+        anyhow::ensure!(self.started.elapsed().as_secs() < MAX_JOB_SECONDS, "Analysis exceeded its 120 s budget; no complete verdict was produced");
         Ok(())
     }
     pub fn set_stage(&self, stage: usize) -> Result<()> {
@@ -95,9 +95,9 @@ impl Control {
             && self.total.load(Ordering::Relaxed) > 0
             && self.completed.load(Ordering::Relaxed) >= self.total.load(Ordering::Relaxed)
         {
-            return "解析回放";
+            return "Parsing replay";
         }
-        ["读取回放", "校验录制谱面", "提取操作特征", "执行插件检测", "生成报告图片", "保存报告"][self.stage.load(Ordering::Relaxed).min(5)]
+        ["Reading replay", "Verifying recorded chart", "Extracting input features", "Running plugin checks", "Generating report image", "Saving report"][self.stage.load(Ordering::Relaxed).min(5)]
     }
 }
 
@@ -202,10 +202,10 @@ pub struct Output {
 }
 
 pub fn validate_report(value: &Value) -> Result<()> {
-    anyhow::ensure!(value.is_object(), "回放报告必须为对象");
-    anyhow::ensure!(matches!(value["status"].as_str(), Some("clear" | "review" | "limited" | "conflict" | "cheat")), "回放报告状态无效");
-    anyhow::ensure!(value["summary"].as_str().is_some_and(|v| v.len() <= 2048), "报告摘要无效");
-    let evidence = value["evidence"].as_array().context("报告 evidence 必须为数组")?;
+    anyhow::ensure!(value.is_object(), "The replay report must be an object");
+    anyhow::ensure!(matches!(value["status"].as_str(), Some("clear" | "review" | "limited" | "conflict" | "cheat")), "Invalid replay report status");
+    anyhow::ensure!(value["summary"].as_str().is_some_and(|v| v.len() <= 2048), "Invalid report summary");
+    let evidence = value["evidence"].as_array().context("Report evidence must be an array")?;
     if value["status"] == "cheat" {
         let families = evidence
             .iter()
@@ -214,10 +214,10 @@ pub fn validate_report(value: &Value) -> Result<()> {
             .collect::<std::collections::BTreeSet<_>>();
         anyhow::ensure!(
             value["calibrated"] == true && value["confirmed"] == true && families.len() >= 2,
-            "存在作弊结论需要经过校准并有不同证据方向的确认支持"
+            "A cheating verdict must be calibrated and backed by confirmation from different evidence directions"
         );
     }
-    anyhow::ensure!(evidence.len() <= 24, "报告证据超过 24 条");
+    anyhow::ensure!(evidence.len() <= 24, "Report has more than 24 evidence items");
     for e in evidence {
         anyhow::ensure!(
             e["title"].as_str().is_some_and(|v| v.len() <= 240)
@@ -227,7 +227,7 @@ pub fn validate_report(value: &Value) -> Result<()> {
                 && e["end"]
                     .as_f64()
                     .is_some_and(|v| v.is_finite() && v >= e["start"].as_f64().unwrap_or(f64::INFINITY) && v <= 86400.),
-            "报告证据字段无效"
+            "Invalid report evidence field"
         );
     }
     Ok(())
@@ -237,7 +237,7 @@ impl Job {
     pub fn execute(self) -> Result<Output> {
         self.control.set_stage(0)?;
         // Hash the exact bounded file bytes, not reserialized repaired content.
-        anyhow::ensure!(std::fs::metadata(&self.path)?.len() <= 128 << 20, "回放超过 128MiB");
+        anyhow::ensure!(std::fs::metadata(&self.path)?.len() <= 128 << 20, "Replay exceeds 128 MiB");
         let mut raw = Vec::new();
         use std::io::Read;
         let mut file = std::fs::File::open(&self.path)?;
@@ -250,10 +250,10 @@ impl Job {
                 break;
             }
             raw.extend_from_slice(&buffer[..n]);
-            anyhow::ensure!(raw.len() <= 128 << 20, "回放超过 128MiB");
+            anyhow::ensure!(raw.len() <= 128 << 20, "Replay exceeds 128 MiB");
             self.control.progress(raw.len(), size)?;
         }
-        anyhow::ensure!(raw.len() <= 128 << 20, "回放超过 128MiB");
+        anyhow::ensure!(raw.len() <= 128 << 20, "Replay exceeds 128 MiB");
         let hash = format!("{:x}", Sha256::digest(&raw));
         let replay = Arc::new(super::from_bytes(&raw)?);
         drop(raw);
@@ -273,7 +273,7 @@ impl Job {
             "replay_sha256":hash,"input":data.payload,"quality":data.quality,"series":data.series,"report":result});
         let image = report::render(&data, &result, &self.analyzer, &self.control)?;
         self.control.set_stage(5)?;
-        anyhow::ensure!(self.analyzer.current(), "插件已变更，结果未保存");
+        anyhow::ensure!(self.analyzer.current(), "The plugin changed; results were not saved");
         let id = format!("{}-{}", &hash[..12], &uuid::Uuid::new_v4().simple().to_string()[..8]);
         let png = self.destination.join(format!("PRCA-{id}.png"));
         let json_path = self.destination.join(format!("PRCA-{id}.json"));
@@ -323,7 +323,7 @@ pub fn safe_page_bounds(start: i64, count: i64, total: usize) -> std::ops::Range
 }
 
 pub fn export(path: &Path) -> Result<()> {
-    let name = path.file_name().context("报告文件名无效")?.to_string_lossy().into_owned();
+    let name = path.file_name().context("Invalid report file name")?.to_string_lossy().into_owned();
     super::request_export_bytes(name, std::fs::read(path)?);
     Ok(())
 }

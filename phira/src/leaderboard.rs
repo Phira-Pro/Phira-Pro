@@ -62,13 +62,13 @@ async fn complete_official(chart: i32, std: bool) -> Result<Vec<Record>> {
         let fetched = futures_util::future::try_join_all((start..=(start + 3).min(pages)).map(|number| page(chart, number, std))).await?;
         for next in fetched {
             if next.results.is_empty() && records.len() < first.count {
-                bail!("排行榜分页未返回完整数据，请刷新后重试");
+                bail!("Leaderboard pagination returned incomplete data; refresh and try again");
             }
             records.extend(next.results);
         }
     }
     if records.len() < first.count {
-        bail!("排行榜分页未返回完整数据，请刷新后重试");
+        bail!("Leaderboard pagination returned incomplete data; refresh and try again");
     }
     Ok(records)
 }

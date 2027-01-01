@@ -15,14 +15,14 @@ define_class! {
         #[unsafe(method(image:didFinishSavingWithError:contextInfo:))]
         fn saved(&self,_image:&UIImage,error:Option<&NSError>,_context:*mut std::ffi::c_void) {
             PENDING.store(false,std::sync::atomic::Ordering::Relaxed);
-            *RESULT.lock().unwrap()=Some(match error{Some(e)=>Err(anyhow::anyhow!("相册保存失败：{}",e.localizedDescription())),None=>Ok("图片已保存到相册".into())});
+            *RESULT.lock().unwrap()=Some(match error{Some(e)=>Err(anyhow::anyhow!("Failed to save to the album: {}",e.localizedDescription())),None=>Ok("Image saved to the album".into())});
         }
     }
 }
 pub fn start(path: &Path) -> Result<()> {
-    let mtm = MainThreadMarker::new().context("相册保存需要在主线程发起")?;
-    anyhow::ensure!(!PENDING.load(std::sync::atomic::Ordering::Relaxed),"上一张图片仍在保存，请稍后重试");
-    let image = UIImage::imageWithContentsOfFile(&NSString::from_str(path.to_string_lossy().as_ref())).context("无法读取分析图片")?;
+    let mtm = MainThreadMarker::new().context("Saving to the album must start on the main thread")?;
+    anyhow::ensure!(!PENDING.load(std::sync::atomic::Ordering::Relaxed),"The previous image is still saving; try again shortly");
+    let image = UIImage::imageWithContentsOfFile(&NSString::from_str(path.to_string_lossy().as_ref())).context("Couldn't read the analysis image")?;
     let delegate: Retained<AlbumDelegate> = unsafe { msg_send![super(AlbumDelegate::alloc(mtm).set_ivars(())), init] };
     *RESULT.lock().unwrap() = None;
     PENDING.store(true,std::sync::atomic::Ordering::Relaxed);

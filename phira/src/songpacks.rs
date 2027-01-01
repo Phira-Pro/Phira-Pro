@@ -34,11 +34,11 @@ fn read_pack_info(zip: &mut ZipArchive<File>) -> Result<Option<PackInfo>> {
     if bytes.iter().copied().find(|byte| !byte.is_ascii_whitespace()) != Some(b'{') {
         return Ok(None); // The legacy chart info.txt uses plain key/value lines.
     }
-    ensure!(bytes.len() as u64 <= MAX_MANIFEST_BYTES, "曲包 info.txt 超过大小限制");
-    let mut info: PackInfo = serde_json::from_slice(bytes).context("曲包 info.txt 格式无效")?;
-    ensure!(info.format == PACK_FORMAT, "不支持的曲包格式");
+    ensure!(bytes.len() as u64 <= MAX_MANIFEST_BYTES, "Pack info.txt exceeds the size limit");
+    let mut info: PackInfo = serde_json::from_slice(bytes).context("Invalid pack info.txt format")?;
+    ensure!(info.format == PACK_FORMAT, "Unsupported pack format");
     info.name = validated_name(&info.name)?;
-    ensure!(info.count > 0 && info.count == info.charts.len(), "曲包谱面数量与清单不一致");
+    ensure!(info.count > 0 && info.count == info.charts.len(), "Pack chart count doesn't match the manifest");
     let mut names = std::collections::HashSet::new();
     for name in &info.charts {
         let valid = !name.contains(['/', '\\', ':', '\0'])
@@ -46,13 +46,13 @@ fn read_pack_info(zip: &mut ZipArchive<File>) -> Result<Option<PackInfo>> {
                 .extension()
                 .and_then(|ext| ext.to_str())
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("pez") || ext.eq_ignore_ascii_case("zip"));
-        ensure!(valid, "曲包清单必须填写 ZIP 根目录下的 .pez 或 .zip 文件名");
-        ensure!(names.insert(name.to_lowercase()), "曲包清单包含重复的谱面文件名");
+        ensure!(valid, "The pack manifest must list .pez or .zip file names in the ZIP root");
+        ensure!(names.insert(name.to_lowercase()), "The pack manifest contains duplicate chart file names");
     }
     for name in &info.charts {
-        ensure!(zip.by_name(name).with_context(|| format!("曲包缺少谱面 {name}"))?.is_file(), "曲包内的 {name} 不是文件");
+        ensure!(zip.by_name(name).with_context(|| format!("Pack is missing chart {name}"))?.is_file(), "{name} inside the pack is not a file");
     }
-    ensure!(zip.len() == info.count + 1, "曲包包含未列入清单的文件或目录");
+    ensure!(zip.len() == info.count + 1, "The pack contains files or folders that aren't in the manifest");
     Ok(Some(info))
 }
 
@@ -92,7 +92,7 @@ fn validated_charts(charts: Vec<String>) -> Result<Vec<String>> {
     let mut seen = std::collections::HashSet::new();
     let charts: Vec<_> = charts.into_iter().filter(|p| seen.insert(p.clone())).collect();
     if charts.is_empty() {
-        bail!("请至少选择一张谱面");
+        bail!("Select at least one chart");
     }
     Ok(charts)
 }
@@ -100,17 +100,17 @@ fn validated_charts(charts: Vec<String>) -> Result<Vec<String>> {
 fn validated_name(name: &str) -> Result<String> {
     let name = name.trim();
     if name.is_empty() {
-        bail!("请输入曲包名称");
+        bail!("Enter a collection name");
     }
     Ok(name.chars().take(80).collect())
 }
 
 fn edit(id: Uuid, change: impl FnOnce(&mut SongPack) -> Result<()>) -> Result<()> {
     if id.is_nil() {
-        bail!("官方合集不支持编辑");
+        bail!("Official collections can't be edited");
     }
     let mut packs = load()?;
-    let pack = packs.iter_mut().find(|pack| pack.id == id).context("曲包已不存在，请刷新后重试")?;
+    let pack = packs.iter_mut().find(|pack| pack.id == id).context("The collection no longer exists; refresh and try again")?;
     change(pack)?;
     save(&packs)
 }
@@ -132,10 +132,10 @@ pub fn set_charts(id: Uuid, charts: Vec<String>) -> Result<()> {
 /// Remove only the group from the index. Chart files and library entries are independent.
 pub fn remove(id: Uuid) -> Result<()> {
     if id.is_nil() {
-        bail!("官方合集不支持删除");
+        bail!("Official collections can't be deleted");
     }
     let mut packs = load()?;
-    let index = packs.iter().position(|pack| pack.id == id).context("曲包已不存在，请刷新后重试")?;
+    let index = packs.iter().position(|pack| pack.id == id).context("The collection no longer exists; refresh and try again")?;
     packs.remove(index);
     save(&packs)?;
     Ok(())
@@ -148,14 +148,14 @@ pub fn paths_for_refs(charts: &[crate::client::ChartRef]) -> Result<Vec<String>>
             chart
                 .find_local_path()?
                 .map(|p| p.into_owned())
-                .context("选中的谱面已不在本地，请刷新后重试")
+                .context("A selected chart is no longer local; refresh and try again")
         })
         .collect()
 }
 
 /// Prepare a portable archive before writing to a platform save destination.
 pub fn export(pack: &SongPack) -> Result<File> {
-    ensure!(!pack.id.is_nil() && !pack.charts.is_empty(), "曲包中没有可导出的谱面");
+    ensure!(!pack.id.is_nil() && !pack.charts.is_empty(), "The pack has no charts to export");
     let name = validated_name(&pack.name)?;
     let library = PathBuf::from(dir::charts()?).canonicalize()?;
     let sources = pack
@@ -163,8 +163,8 @@ pub fn export(pack: &SongPack) -> Result<File> {
         .iter()
         .enumerate()
         .map(|(index, path)| -> Result<PathBuf> {
-            let path = library.join(path).canonicalize().with_context(|| format!("曲包第 {} 张谱面已不在本地", index + 1))?;
-            ensure!(path != library && path.starts_with(&library) && path.is_dir(), "曲包第 {} 张谱面路径无效", index + 1);
+            let path = library.join(path).canonicalize().with_context(|| format!("Chart {} in the pack is no longer available locally", index + 1))?;
+            ensure!(path != library && path.starts_with(&library) && path.is_dir(), "Invalid path for chart {} in the pack", index + 1);
             Ok(path)
         })
         .collect::<Result<Vec<_>>>()?;
@@ -175,16 +175,16 @@ pub fn export(pack: &SongPack) -> Result<File> {
         charts: (1..=sources.len()).map(|index| format!("{index:04}.pez")).collect(),
     };
     let manifest = serde_json::to_vec_pretty(&info)?;
-    ensure!(manifest.len() as u64 <= MAX_MANIFEST_BYTES, "曲包 info.txt 超过大小限制");
+    ensure!(manifest.len() as u64 <= MAX_MANIFEST_BYTES, "Pack info.txt exceeds the size limit");
     let mut output = ZipWriter::new(tempfile::tempfile()?);
     output.start_file(MANIFEST, SimpleFileOptions::default())?;
     output.write_all(&manifest)?;
     for (index, (source, filename)) in sources.into_iter().zip(&info.charts).enumerate() {
         for entry in walkdir::WalkDir::new(&source) {
-            ensure!(!entry?.file_type().is_symlink(), "第 {} 张谱面含有符号链接，无法安全导出", index + 1);
+            ensure!(!entry?.file_type().is_symlink(), "Chart {} contains a symlink and can't be exported safely", index + 1);
         }
         let mut chart = tempfile::tempfile()?;
-        crate::scene::compress_folder(&source, &mut chart).with_context(|| format!("无法打包第 {} 张谱面", index + 1))?;
+        crate::scene::compress_folder(&source, &mut chart).with_context(|| format!("Couldn't package chart {}", index + 1))?;
         chart.rewind()?;
         output.start_file(filename, SimpleFileOptions::default().large_file(true))?;
         std::io::copy(&mut chart, &mut output)?;
@@ -212,7 +212,7 @@ pub async fn import(path: PathBuf) -> Result<ImportResult> {
         });
         return import_packages(info.name, packages).await;
     }
-    let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("新曲包").to_owned();
+    let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("New collection").to_owned();
     let stage = tempfile::tempdir()?;
     let directory = prpr::dir::Dir::new(stage.path())?;
     prpr::ext::unzip_into(zip.into_inner(), &directory, false)?;
@@ -285,7 +285,7 @@ fn legacy_packages(stage: &Path) -> Result<Vec<(File, String)>> {
             if let Some(path) = chosen {
                 return Ok(path.file_name().unwrap().to_string_lossy().into_owned());
             }
-            bail!("{} 的配套音乐或曲绘缺失或不明确；请使用同名媒体文件、独立谱面目录或 info.yml", chart.display())
+            bail!("{} is missing or ambiguously matched with its music or jacket; use same-name media files, a separate chart folder, or info.yml", chart.display())
         };
         let info = prpr::info::ChartInfo {
             name: chart.file_stem().unwrap().to_string_lossy().into_owned(),
@@ -318,7 +318,7 @@ async fn import_packages(name: String, packages: impl IntoIterator<Item = Result
     let mut notices = std::collections::BTreeSet::new();
     for package in packages {
         let result = match package {
-            Ok((file, source)) => crate::scene::import_chart(file).await.with_context(|| format!("无法导入曲包内的 {source}")),
+            Ok((file, source)) => crate::scene::import_chart(file).await.with_context(|| format!("Couldn't import {source} in the collection")),
             Err(err) => Err(err),
         };
         match result {
@@ -341,7 +341,7 @@ async fn import_packages(name: String, packages: impl IntoIterator<Item = Result
             }
         }
     }
-    ensure!(!charts.is_empty(), "压缩包中未找到可导入的谱面");
+    ensure!(!charts.is_empty(), "No importable charts found in the archive");
     Ok(ImportResult {
         name,
         charts,
@@ -470,7 +470,7 @@ mod tests {
             assert!(set_charts(pack.id, Vec::new()).is_err());
             assert_eq!(load().unwrap()[0].charts, vec![paths[1].clone()]);
             assert!(remove(Uuid::nil()).is_err());
-            assert!(rename(Uuid::nil(), "官方合集".into()).is_err());
+            assert!(rename(Uuid::nil(), "Official collections".into()).is_err());
             assert!(set_charts(Uuid::nil(), paths.clone()).is_err());
             let files: Vec<_> = paths
                 .iter()

@@ -14,16 +14,16 @@ pub(super) struct Encoder {
 impl Encoder {
     pub fn spawn(options: &VideoOptions, out: &Path, soundtrack: &Path, duration: f64) -> Result<Self> {
         if let Some(path) = &options.ffmpeg_path {
-            return Self::spawn_with(path, options, out, soundtrack, duration).context("无法启动已检测的 FFmpeg");
+            return Self::spawn_with(path, options, out, soundtrack, duration).context("Couldn't start the detected FFmpeg");
         }
         let mut errors = vec![];
         for program in ffmpeg_candidates() {
             match Self::spawn_with(&program, options, out, soundtrack, duration) {
                 Ok(encoder) => return Ok(encoder),
-                Err(err) => errors.push(format!("{}：{err}", program.display())),
+                Err(err) => errors.push(format!("{}: {err}", program.display())),
             }
         }
-        bail!("无法启动 FFmpeg：{}", errors.join("；"))
+        bail!("Couldn't start FFmpeg: {}", errors.join("; "))
     }
 
     fn spawn_with(program: &Path, options: &VideoOptions, out: &Path, soundtrack: &Path, duration: f64) -> Result<Self> {
@@ -67,7 +67,7 @@ impl Encoder {
             .stdout(Stdio::null())
             .stderr(Stdio::inherit());
         let mut child = command.spawn()?;
-        let stdin = child.stdin.take().context("无法获取 FFmpeg 输入管道")?;
+        let stdin = child.stdin.take().context("Couldn't get the FFmpeg input pipe")?;
         Ok(Self {
             child: Some(child),
             stdin: Some(stdin),
@@ -75,14 +75,14 @@ impl Encoder {
     }
 
     pub fn write(&mut self, bytes: &[u8]) -> Result<()> {
-        self.stdin.as_mut().context("编码器已关闭")?.write_all(bytes).context("写入视频帧失败")
+        self.stdin.as_mut().context("Encoder is closed")?.write_all(bytes).context("Failed to write video frame")
     }
 
     pub fn finish(mut self) -> Result<()> {
         drop(self.stdin.take());
-        let status = self.child.take().context("编码器已关闭")?.wait()?;
+        let status = self.child.take().context("Encoder is closed")?.wait()?;
         if !status.success() {
-            bail!("FFmpeg 编码失败：{status}");
+            bail!("FFmpeg encoding failed: {status}");
         }
         Ok(())
     }

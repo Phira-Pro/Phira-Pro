@@ -105,8 +105,8 @@ impl Prefs {
     }
 
     pub fn set_custom_resolution(&mut self, input: &str) -> Result<()> {
-        let (width, height) = input.split_once(['x', 'X', '×']).context("请按宽×高输入像素尺寸")?;
-        let parse = |value: &str| value.trim().parse::<u32>().context("宽高须为整数");
+        let (width, height) = input.split_once(['x', 'X', '×']).context("Enter pixel dimensions as width×height")?;
+        let parse = |value: &str| value.trim().parse::<u32>().context("Width and height must be integers");
         let [width, height] = [parse(width)?, parse(height)?];
         VideoOptions::validate_dimensions(width, height)?;
         self.resolution = Some([width, height]);
@@ -133,7 +133,7 @@ pub(super) fn save_prefs(prefs: &Prefs) {
         .map_err(anyhow::Error::from)
         .and_then(|value| std::fs::write(data_root().join("render.yml"), value).map_err(anyhow::Error::from));
     if let Err(err) = result {
-        tracing::warn!("保存渲染设置失败：{err}");
+        tracing::warn!("Failed to save render settings: {err}");
     }
 }
 pub(super) fn sanitize(name: &str) -> String {
@@ -158,9 +158,9 @@ pub(super) fn sanitize(name: &str) -> String {
 pub(super) fn fmt_duration(seconds: f64) -> String {
     let seconds = seconds.max(0.).round() as u64;
     if seconds >= 60 {
-        format!("{} 分 {} 秒", seconds / 60, seconds % 60)
+        format!("{} min {} s", seconds / 60, seconds % 60)
     } else {
-        format!("{seconds} 秒")
+        format!("{seconds} s")
     }
 }
 

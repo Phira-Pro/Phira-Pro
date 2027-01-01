@@ -73,9 +73,9 @@ pub struct Scan {
 
 /// 扫描一个「官方 data.json」所在目录，统计可迁移内容。
 pub fn scan(data_json: &Path) -> Result<Scan> {
-    let root = data_json.parent().context("无效路径")?.to_path_buf();
+    let root = data_json.parent().context("Invalid path")?.to_path_buf();
     if !root.is_dir() {
-        anyhow::bail!("不是有效的目录");
+        anyhow::bail!("Not a valid directory");
     }
     let charts_dir = root.join("charts");
     let charts = count_entries(&charts_dir.join("custom")) + count_entries(&charts_dir.join("download"));
@@ -194,7 +194,7 @@ pub fn import(scan: &Scan, import_config: bool) -> Result<Imported> {
 /// 把整个数据目录打包为 zip，返回打包的文件数。
 pub fn create_backup(dest: &Path) -> Result<u64> {
     let root = data_dir()?;
-    let parent = dest.parent().context("备份目标路径无效")?;
+    let parent = dest.parent().context("Invalid backup target path")?;
     std::fs::create_dir_all(parent)?;
     let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
     let temporary_path = temporary.path().to_owned();

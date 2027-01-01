@@ -215,11 +215,11 @@ fn cancellation_report_schema_and_paging_are_bounded() {
     assert!(data.input_page(i64::MAX, 2).is_empty());
     assert_eq!(data.input_page(0, 1)[0]["event"]["id"], u64::MAX.to_string());
     assert!(validate_report(&json!({"status":"cheat","summary":"x","evidence":[]})).is_err());
-    assert_eq!(report::badge("clear"), ("正常", [22, 163, 74]));
-    assert_eq!(report::badge("review"), ("存疑", [251, 191, 36]));
-    assert_eq!(report::badge("limited").0, "数据不足");
-    assert_eq!(report::badge("conflict").0, "数据异常");
-    assert_eq!(report::badge("cheat"), ("存在作弊", [229, 72, 77]));
+    assert_eq!(report::badge("clear"), ("Normal", [22, 163, 74]));
+    assert_eq!(report::badge("review"), ("Review", [251, 191, 36]));
+    assert_eq!(report::badge("limited").0, "Limited");
+    assert_eq!(report::badge("conflict").0, "Anomaly");
+    assert_eq!(report::badge("cheat"), ("Cheating", [229, 72, 77]));
     assert!(
         validate_report(&json!({"status":"review","summary":"x","evidence":[{"title":"x","family":"x","detail":"x","start":5,"end":2}]})).is_err()
     );

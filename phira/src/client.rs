@@ -82,7 +82,7 @@ fn current_pro_token() -> Result<String> {
         .load()
         .as_ref()
         .map(|it| it.token.clone())
-        .ok_or_else(|| anyhow!("Phira Pro Token 不可用"))
+        .ok_or_else(|| anyhow!("Phira Pro token unavailable"))
 }
 
 /// 用本地保存的官方 refreshToken 换取私服 Token（JWE）并缓存。
@@ -93,7 +93,7 @@ pub async fn pro_exchange_token() -> Result<()> {
         .tokens
         .as_ref()
         .map(|it| it.1.clone())
-        .ok_or_else(|| anyhow!("尚未登录，无法获取 Phira Pro Token"))?;
+        .ok_or_else(|| anyhow!("Not signed in; can't get a Phira Pro token"))?;
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     struct Req {

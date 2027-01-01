@@ -30,10 +30,10 @@ pub(super) struct Playback {
 
 pub(super) async fn verify_content(replay: &Replay, fs: &mut dyn FileSystem, info: &ChartInfo) -> Result<()> {
     if let Some(expected) = &replay.meta.fingerprint {
-        anyhow::ensure!(replay::library::fingerprint(fs, info).await? == *expected, "谱面内容与回放不一致");
+        anyhow::ensure!(replay::library::fingerprint(fs, info).await? == *expected, "Chart content doesn't match the replay");
     }
     if let Some(expected) = &replay.meta.audio_fingerprint {
-        anyhow::ensure!(replay::library::audio_fingerprint(fs, info).await? == *expected, "音乐版本与回放不一致");
+        anyhow::ensure!(replay::library::audio_fingerprint(fs, info).await? == *expected, "Music version doesn't match the replay");
     }
     Ok(())
 }
@@ -54,7 +54,7 @@ pub(super) fn configure(replay: &Replay, config: &mut Config, info: &mut ChartIn
     }
     // Judgement/playback settings belong to the replay; note textures and
     // sounds come from the viewer's current resource pack, as in gameplay.
-    config.player_name = replay.meta.player.clone().unwrap_or_else(|| "未记录玩家".into());
+    config.player_name = replay.meta.player.clone().unwrap_or_else(|| "Unknown player".into());
     config.theoretical_score = replay.theoretical_score;
     config.offset = replay.offset;
     config.judge_grading = replay.grading;
@@ -102,7 +102,7 @@ impl Playback {
                 .judges
                 .iter()
                 .all(|e| game.chart.lines.get(e.line as usize).is_some_and(|l| (e.note as usize) < l.notes.len())),
-            "回放的音符索引与谱面不一致"
+            "The replay's note index doesn't match the chart"
         );
         Ok(())
     }
@@ -423,16 +423,16 @@ mod video_tests {
 
 impl VideoReplay {
     pub(crate) async fn load(path: PathBuf, chart: &Path, chart_id: Option<i32>) -> Result<Self> {
-        let replay = tokio::task::spawn_blocking(move || replay::load(&path)).await?.context("读取回放失败")?;
+        let replay = tokio::task::spawn_blocking(move || replay::load(&path)).await?.context("Failed to read replay")?;
         replay.ensure_playable()?;
-        let mut fs = prpr::fs::fs_from_file(chart).context("无法打开回放对应的谱面")?;
+        let mut fs = prpr::fs::fs_from_file(chart).context("Couldn't open the chart for this replay")?;
         let info = prpr::fs::load_info(fs.as_mut()).await?;
         if let (Some(ChartRef::Id(expected)), Some(id)) = (&replay.chart, chart_id.or(info.id)) {
-            anyhow::ensure!(*expected == id, "所选谱面与回放记录的谱面编号不一致");
+            anyhow::ensure!(*expected == id, "The selected chart doesn't match the chart ID recorded in the replay");
         }
         verify_content(&replay, fs.as_mut(), &info).await?;
         if replay.meta.fingerprint.is_none() {
-            prpr::scene::show_message("此回放未记录谱面指纹，请确认所选谱面为录制版本").warn();
+            prpr::scene::show_message("This replay has no chart fingerprint; make sure the selected chart is the recorded version").warn();
         }
         Ok(Self(Playback::new(replay)))
     }

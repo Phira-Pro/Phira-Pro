@@ -1309,6 +1309,9 @@ pub struct Judge {
     pub judgements: RefCell<Judgements>,
     recording_attempt: u64,
     recording_active: bool,
+    /// 回溯时保留现有录像：只截掉落点之后的事件，而不是从零重录。
+    rewind_record_keep: bool,
+    rewind_record_cut: Option<f64>,
 }
 
 #[derive(Default)]
@@ -1437,6 +1440,8 @@ impl Judge {
         Self {
             recording_attempt: 0,
             recording_active: true,
+            rewind_record_keep: false,
+            rewind_record_cut: None,
             phigros: None,
             click_protected: HashSet::new(),
             notes,
@@ -1454,7 +1459,11 @@ impl Judge {
     }
 
     pub fn reset(&mut self) {
-        self.recording_attempt = self.recording_attempt.wrapping_add(1);
+        // 回溯会在中途重置判定：此时沿用同一卷录像，不换 attempt，
+        // 否则录制钩子会丢弃整段录像、从落点重新开录（回放只剩后半段）。
+        if !self.rewind_record_keep {
+            self.recording_attempt = self.recording_attempt.wrapping_add(1);
+        }
         self.recording_active = true;
         self.phigros = None;
         self.click_protected.clear();
@@ -1478,6 +1487,19 @@ impl Judge {
     }
     pub fn set_recording_active(&mut self, active: bool) {
         self.recording_active = active;
+    }
+
+    /// 回溯：继续录制同一次尝试的录像，落点之后（被放弃的时间线）的事件
+    /// 由录制钩子用 [`Self::take_rewind_record_cut`] 截掉。
+    pub fn keep_recording_after_rewind(&mut self, cut: f64) {
+        self.rewind_record_keep = true;
+        self.rewind_record_cut = Some(cut);
+    }
+    pub fn take_rewind_record_keep(&mut self) -> bool {
+        std::mem::take(&mut self.rewind_record_keep)
+    }
+    pub fn take_rewind_record_cut(&mut self) -> Option<f64> {
+        self.rewind_record_cut.take()
     }
 
     /// Releases still arrive while gameplay judgement is paused. Consuming

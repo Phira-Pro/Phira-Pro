@@ -766,9 +766,15 @@ macro_rules! reset {
         $self.rewind_mark = 0;
         // Notify the recorder immediately, including retries triggered while
         // rendering the pause menu. No previous attempt survives this reset.
-        $self.judge.set_recording_active(false);
-        if let Some(update) = &mut $self.update_fn {
-            update(0., &mut $res, &mut $self.judge);
+        // 回溯例外：录像要继续录同一次尝试，只把落点之后的事件截掉，
+        // 否则回放会从落点重新开录，前半段手势与得分全部丢失。
+        if $self.judge.take_rewind_record_keep() {
+            $self.judge.set_recording_active(true);
+        } else {
+            $self.judge.set_recording_active(false);
+            if let Some(update) = &mut $self.update_fn {
+                update(0., &mut $res, &mut $self.judge);
+            }
         }
     }};
 }
@@ -1912,6 +1918,10 @@ impl GameScene {
             self.rewind_snapshots.retain(|snapshot| snapshot.time < landing);
         }
         let history = std::mem::take(&mut self.rewind_snapshots);
+        // 录像不清零：回溯相当于在录像里往回 seek，只丢掉落点之后的旧事件。
+        if let Some(pending) = &pending {
+            self.judge.keep_recording_after_rewind(pending.snapshot.time);
+        }
         let res = &mut self.res;
         reset!(self, *res, tm);
         // `reset!` 会清空快照与待落地的快照，这里把两者放回去。

@@ -89,6 +89,25 @@ public class MainActivity extends AppCompatActivity {
     public void showRpenEditor(String url, boolean softwareRendering) { runOnUiThread(() -> { if (rpenEditor == null) rpenEditor = new RpenEditor(this, url, softwareRendering); else rpenEditor.visible(true); }); }
     public void setRpenEditorVisible(boolean visible) { runOnUiThread(() -> { if (rpenEditor != null) rpenEditor.visible(visible); }); }
     public void closeRpenEditor() { runOnUiThread(() -> { if (rpenEditor != null) { rpenEditor.destroy(); rpenEditor = null; } }); }
+
+    /**
+     * 编辑器显示期间收起游戏的 Surface：两者同时出帧时，部分驱动会让 WebView 的合成层
+     * 在画出首帧后变成全黑。这里只切可见性，Surface 本身的生命周期仍交给 QuadSurface。
+     */
+    public void setGameSurfaceVisible(boolean visible) {
+        runOnUiThread(() -> {
+            if (view == null) return;
+            view.setVisibility(visible ? View.VISIBLE : View.GONE);
+            Log.i(TAG, "game surface " + (visible ? "visible" : "hidden"));
+        });
+    }
+
+    /** 供编辑器诊断条显示：V 可见 / G 已收起 / - 未初始化。 */
+    public String gameSurfaceState() {
+        QuadSurface surface = view;
+        if (surface == null) return "-";
+        return surface.getVisibility() == View.VISIBLE ? "V" : "G";
+    }
     @Override public void onBackPressed() { if (rpenEditor == null || !rpenEditor.back()) super.onBackPressed(); }
 
     private static final String TAG = "PhiraPro";

@@ -13,7 +13,7 @@ pub(super) struct Navigator {
     loading: LocalSceneTask,
     ready: Option<NextScene>,
     pub in_scene: bool,
-    search: Option<String>,
+    search: Option<(String, Destination)>,
 }
 
 impl Navigator {
@@ -22,10 +22,15 @@ impl Navigator {
     }
 
     pub fn update(&mut self) {
-        if let Some(owner) = &self.search {
+        if let Some((owner, target)) = &self.search {
             if let Some((id, text)) = take_input() {
-                if id == "plugin_library_search" {
-                    ui::search(owner, Some(&text));
+                let pending = if *target == Destination::ModSearch {
+                    "plugin_mod_search"
+                } else {
+                    "plugin_library_search"
+                };
+                if id == pending {
+                    ui::search(owner, *target, Some(&text));
                     self.search = None;
                 } else {
                     return_input(id, text);
@@ -36,7 +41,7 @@ impl Navigator {
             self.loading = None;
             match result {
                 Ok(scene) => self.ready = Some(scene),
-                Err(err) => show_error(err.context("无法启动这份谱面")),
+                Err(err) => show_error(err.context(itl!("nav-load-failed"))),
             }
         }
     }
@@ -51,7 +56,7 @@ impl Navigator {
 // The old page fader draws both native pages at once. A replaced library or
 // private plugin page instead enters atomically and uses its own timeline.
 pub(super) fn atomic_page(page: &dyn Page, state: &SharedState) -> bool {
-    !page.plugin_route().is_empty() || (ui::custom_transitions() && page.plugin_page(state) == Some(crate::hud::PageId::Library))
+    page.themed() || !page.plugin_route().is_empty() || (ui::custom_transitions() && page.plugin_page(state) == Some(crate::hud::PageId::Library))
 }
 
 impl MainScene {
@@ -67,9 +72,15 @@ impl MainScene {
 
     pub(super) fn navigate(&mut self, action: Navigation) -> Result<()> {
         use Destination::*;
-        let Navigation { target, owner, route, chart } = action;
-        if !matches!(target, Play | Detail | Search | Back | Home) {
-            anyhow::ensure!(self.pages.len() < 16, "页面层级已达上限，请先返回");
+        let Navigation {
+            target,
+            owner,
+            route,
+            chart,
+            mods,
+        } = action;
+        if !matches!(target, Play | Detail | Search | ModSearch | Back | Home) {
+            anyhow::ensure!(self.pages.len() < 16, itl!("nav-limit"));
         }
         match target {
             Back => self.back()?,
@@ -90,29 +101,34 @@ impl MainScene {
                 let library = crate::page::LibraryPage::new(self.icons.clone(), self.state.icons.clone())?.native_only();
                 self.navigator.page = Some(NextPage::Overlay(Box::new(library)));
             }
-            Search => {
-                let value = ui::search(&owner, None).context("搜索面板已关闭")?;
-                self.navigator.search = Some(owner);
-                request_input("plugin_library_search", inputbox::InputBox::new().title("插件搜索本地谱面").default_text(value));
+            Search | ModSearch => {
+                let value = ui::search(&owner, target, None).context(itl!("nav-search-closed"))?;
+                self.navigator.search = Some((owner, target));
+                let (id, title) = if target == ModSearch {
+                    ("plugin_mod_search", itl!("search-mods"))
+                } else {
+                    ("plugin_library_search", itl!("search-charts"))
+                };
+                request_input(id, inputbox::InputBox::new().title(title.as_ref()).default_text(value));
             }
             Play | Detail => {
-                let c = ui::library::resolve(&chart, &get_data().charts).context("谱面已变更，请重新选择")?;
+                let c = ui::library::resolve(&chart, &get_data().charts).context(itl!("nav-chart-changed"))?;
                 let path = &c.local_path;
                 if let Some(embedded) = path.strip_prefix(':') {
-                    anyhow::ensure!(embedded.split_once(':').is_some(), "内置谱面标识无效");
+                    anyhow::ensure!(embedded.split_once(':').is_some(), itl!("nav-embedded"));
                 } else {
                     anyhow::ensure!(
                         !path.is_empty() && std::path::Path::new(path).components().all(|c| matches!(c, Component::Normal(_))),
-                        "谱面路径无效"
+                        itl!("nav-invalid-path")
                     );
-                    anyhow::ensure!(std::path::Path::new(&dir::charts()?).join(path).exists(), "本地谱面已不存在");
+                    anyhow::ensure!(std::path::Path::new(&dir::charts()?).join(path).exists(), itl!("nav-not-found"));
                     if let Some(id) = path.strip_prefix("download/") {
-                        anyhow::ensure!(id.parse::<i32>().is_ok(), "谱面 ID 无效");
+                        anyhow::ensure!(id.parse::<i32>().is_ok(), itl!("nav-invalid-id"));
                     }
                 }
                 prpr::ui::button_hit_large();
                 if target == Play {
-                    self.navigator.loading = SongScene::launch_from_library(c)?;
+                    self.navigator.loading = SongScene::launch_from_library(c, mods)?;
                 } else {
                     let item = ChartItem {
                         info: c.info.clone(),
@@ -131,7 +147,7 @@ impl MainScene {
                 self.navigator.page = Some(self.pages[0].next_page());
             }
             Profile => self.pages[0].open_destination(target, &mut self.state)?,
-            Event | Message | Select => anyhow::bail!("当前页面不支持该操作"),
+            Event | Message | Select => anyhow::bail!(itl!("nav-unavailable")),
         }
         Ok(())
     }

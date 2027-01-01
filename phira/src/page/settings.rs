@@ -46,8 +46,13 @@ use std::{
     sync::{atomic::Ordering, mpsc, Arc},
 };
 
+thread_local! { static DRAWER_WIDTH: std::cell::Cell<f32> = const { std::cell::Cell::new(0.) }; }
+
 /// HUD 自定义：设置列表的行高（默认 0.15，可在编辑模式里调）。
 pub(super) fn item_row_h() -> f32 {
+    if DRAWER_WIDTH.get() > 0. {
+        return 0.124;
+    }
     crate::hud::param("settings", "row_h", 0.15).clamp(0.1, 0.3)
 }
 const INTERACT_WIDTH: f32 = 0.26;
@@ -62,9 +67,9 @@ const UI_PRESETS: [(u32, u32); 6] = [
     (0xb0bec5, 0x263238),
 ];
 #[cfg(all(test, target_os = "windows"))]
-mod qa;
-#[cfg(all(test, target_os = "windows"))]
 mod hold_rendering_tests;
+#[cfg(all(test, target_os = "windows"))]
+mod qa;
 #[cfg(all(test, target_os = "windows"))]
 pub(crate) fn verify_background_blur(painter: &mut prpr::ui::TextPainter) {
     qa::background_blur_regression(painter);
@@ -193,6 +198,7 @@ enum SettingListType {
 }
 
 pub struct SettingsPage {
+    wallpaper: Option<SafeTexture>,
     list_general: GeneralList,
     list_audio: AudioList,
     list_chart: ChartList,
@@ -214,6 +220,7 @@ impl SettingsPage {
 
     pub fn new(icon: SafeTexture, icon_lang: SafeTexture, search_icon: SafeTexture, close_icon: SafeTexture) -> Self {
         Self {
+            wallpaper: crate::plugins::ui::native_background(),
             search: search::Search::new(search_icon, close_icon),
             list_general: GeneralList::new(icon_lang),
             list_audio: AudioList::new(),
@@ -240,7 +247,13 @@ impl SettingsPage {
     }
 }
 
+const DEBUG_TOOLS: [&str; 4] = ["tool-diagnostics", "tool-render", "tool-workshop", "tool-hotkeys"];
+
 impl Page for SettingsPage {
+    fn themed(&self) -> bool {
+        self.wallpaper.is_some()
+    }
+
     fn label(&self) -> Cow<'static, str> {
         tl!("label")
     }
@@ -269,6 +282,11 @@ impl Page for SettingsPage {
             return Ok(true);
         }
         if self.search.active() {
+            if self.themed() && self.tabs.touch(touch, s.rt) {
+                self.search.cancel();
+                self.scroll.y_scroller.reset();
+                return Ok(true);
+            }
             return Ok(self.scroll.touch(touch, t));
         }
         if match self.tabs.selected() {
@@ -343,12 +361,51 @@ impl Page for SettingsPage {
         let rt = s.rt;
 
         s.fader.render(ui, s.t, |ui| {
+            let drawer = self.wallpaper.as_ref().map(|wallpaper| {
+                use super::themed::{background, label, BAR};
+                let accent = color_u8!(163, 127, 255, 255);
+                background(ui, wallpaper, &tl!("label"), accent);
+                let top = -ui.top + BAR;
+                let height = ui.top - top;
+                let compact = ui.top < 0.52;
+                let rail = Rect::new(-1., top, 0.335, height);
+                let body = Rect::new(rail.right(), top, if compact { 1.36 } else { 1.17 }, height);
+                ui.fill_rect(rail, color_u8!(36, 34, 44, 255));
+                ui.fill_rect(body, color_u8!(47, 45, 56, 255));
+                let row = ((height - 0.024) / 7.).min(0.112);
+                let mut current = String::new();
+                self.tabs.strip(ui, |ui, i, name, active| {
+                    let tab = Rect::new(rail.x, top + 0.012 + i as f32 * row, rail.w, row);
+                    let color = if active {
+                        current = name.to_owned();
+                        ui.fill_rect(tab, color_u8!(53, 48, 69, 255));
+                        ui.fill_path(&Rect::new(tab.x + 0.032, tab.y + row * 0.28, 0.007, row * 0.44).rounded(0.003), accent);
+                        WHITE
+                    } else {
+                        color_u8!(186, 170, 229, 255)
+                    };
+                    label(ui, name, Rect::new(tab.x + 0.065, tab.y, tab.w - 0.082, row), 0.416, color, false);
+                    tab
+                });
+                let inner = body.nonuniform_feather(-0.022, 0.);
+                let header = Rect::new(inner.x, top + 0.014, inner.w, 0.084);
+                label(ui, &current, Rect::new(header.x, header.y, inner.w * 0.4, header.h), 0.53, WHITE, false);
+                self.search
+                    .drawer_bar(ui, Rect::new(header.x + inner.w * 0.415, header.y, inner.w * 0.585, header.h));
+                let y = header.bottom() + 0.016;
+                ui.fill_rect(Rect::new(body.x, y, body.w, 0.003), color_u8!(31, 29, 38, 255));
+                Rect::new(inner.x, y + 0.009, inner.w, ui.top - y - 0.025)
+            });
             let r = ui.content_rect();
-            self.search.bar(ui, r.right(), t);
-            self.tabs.render(ui, rt, r, |ui, item| {
+            if drawer.is_none() {
+                self.search.bar(ui, r.right(), t);
+            }
+            let mut render_list = |ui: &mut Ui, item: &mut SettingListType| -> Result<()> {
                 // HUD 自定义：设置列表区域（整体移动 / 缩放；行高仍是固定的 item_row_h()）。
                 const SLOT_LIST: crate::hud::SlotDef = crate::hud::SlotDef::centered("list", [0., 0., 1.65, 1.1], crate::hud::Cap(true, true, true));
-                let r = if crate::hud::has("settings", "list") {
+                let r = if let Some(bounds) = drawer {
+                    bounds
+                } else if crate::hud::has("settings", "list") {
                     crate::hud::slot(ui, "settings", SLOT_LIST)
                 } else {
                     let r0 = r.feather(-0.01);
@@ -390,7 +447,15 @@ impl Page for SettingsPage {
                 });
 
                 Ok(())
-            })
+            };
+            if let Some(bounds) = drawer {
+                let old = DRAWER_WIDTH.replace(bounds.w);
+                let result = render_list(ui, self.tabs.selected_mut());
+                DRAWER_WIDTH.set(old);
+                result
+            } else {
+                self.tabs.render(ui, rt, r, render_list)
+            }
         })?;
 
         if *self.tabs.selected() == SettingListType::Performance {
@@ -518,7 +583,13 @@ fn render_title<'a>(ui: &mut Ui, title: impl Into<Cow<'a, str>>, subtitle: Optio
     let title = title.into();
     search::focus(ui, &title);
 
-    const TITLE_SIZE: f32 = 0.6;
+    let drawer = DRAWER_WIDTH.get();
+    let title_size = if drawer > 0. { 0.458 } else { 0.6 };
+    let background = |ui: &mut Ui, h: f32| {
+        if drawer > 0. {
+            ui.fill_path(&Rect::new(0., 0.004, drawer, h - 0.008).rounded(0.012), color_u8!(40, 38, 48, 255));
+        }
+    };
     const SUBTITLE_SIZE: f32 = 0.35;
     const LEFT: f32 = 0.06;
     const GAP: f32 = 0.01;
@@ -526,29 +597,26 @@ fn render_title<'a>(ui: &mut Ui, title: impl Into<Cow<'a, str>>, subtitle: Optio
     let width = width.max(0.2);
     let row = item_row_h();
     let Some(subtitle) = subtitle else {
-        let right = ui.text(title)
+        background(ui, row);
+        let right = ui
+            .text(title)
             .pos(LEFT, row / 2.)
             .anchor(0., 0.5)
             .no_baseline()
-            .size(TITLE_SIZE)
+            .size(title_size)
             .max_width(width)
             .draw()
             .right();
         return (right, row);
     };
 
-    let title_height = ui.text(title.as_ref()).no_baseline().size(TITLE_SIZE).max_width(width).measure().h;
+    let title_height = ui.text(title.as_ref()).no_baseline().size(title_size).max_width(width).measure().h;
     let subtitle_height = ui.text(subtitle.as_ref()).size(SUBTITLE_SIZE).max_width(width).multiline().measure().h;
     let content_height = title_height + GAP + subtitle_height;
     let row_height = row.max(content_height + 2. * VERTICAL_PAD);
+    background(ui, row_height);
     let y = (row_height - content_height) / 2.;
-    let right = ui.text(title)
-        .pos(LEFT, y)
-        .no_baseline()
-        .size(TITLE_SIZE)
-        .max_width(width)
-        .draw()
-        .right();
+    let right = ui.text(title).pos(LEFT, y).no_baseline().size(title_size).max_width(width).draw().right();
     ui.text(subtitle)
         .pos(LEFT, y + title_height + GAP)
         .size(SUBTITLE_SIZE)
@@ -561,6 +629,21 @@ fn render_title<'a>(ui: &mut Ui, title: impl Into<Cow<'a, str>>, subtitle: Optio
 
 #[inline]
 fn render_switch(ui: &mut Ui, r: Rect, t: f32, btn: &mut DRectButton, on: bool) {
+    if DRAWER_WIDTH.get() > 0. {
+        btn.build(ui, t, r, |ui, _| {
+            let track = Rect::new(r.right() - 0.133, r.center().y - 0.026, 0.123, 0.052);
+            ui.fill_path(
+                &track.rounded(0.026),
+                if on {
+                    color_u8!(139, 102, 237, 255)
+                } else {
+                    color_u8!(88, 83, 109, 255)
+                },
+            );
+            ui.fill_circle(if on { track.right() - 0.026 } else { track.x + 0.026 }, track.center().y, 0.019, WHITE);
+        });
+        return;
+    }
     btn.render_text(ui, r, t, if on { ttl!("switch-on") } else { ttl!("switch-off") }, 0.5, on);
 }
 
@@ -1106,7 +1189,9 @@ impl GeneralList {
         if let Some(result) = self.app_icon_task.as_mut().and_then(Task::take) {
             self.app_icon_task = None;
             match result {
-                Ok(()) => { show_message(tl!("item-app-icon-applied")).ok(); }
+                Ok(()) => {
+                    show_message(tl!("item-app-icon-applied")).ok();
+                }
                 Err(err) => show_error(err),
             }
         }
@@ -2074,7 +2159,12 @@ impl DebugList {
             fps_position_btn: DRectButton::new(),
             log_storage_btn: ChooseButton::new()
                 .with_options(LOG_STORAGE_LIMITS_MIB.iter().map(|mib| format!("{mib} MiB")).collect())
-                .with_selected(LOG_STORAGE_LIMITS_MIB.iter().position(|&mib| mib == get_data().config.log_storage_mib()).unwrap())
+                .with_selected(
+                    LOG_STORAGE_LIMITS_MIB
+                        .iter()
+                        .position(|&mib| mib == get_data().config.log_storage_mib())
+                        .unwrap(),
+                )
                 .with_compact_popup(),
             export_logs_btn: DRectButton::new(),
             export_requested: false,
@@ -2222,7 +2312,8 @@ impl DebugList {
             return Ok(true);
         }
         let saved = get_data().config.log_storage_mib();
-        self.log_storage_btn.set_selected(LOG_STORAGE_LIMITS_MIB.iter().position(|&mib| mib == saved).unwrap());
+        self.log_storage_btn
+            .set_selected(LOG_STORAGE_LIMITS_MIB.iter().position(|&mib| mib == saved).unwrap());
         if std::mem::take(&mut self.dirty) {
             return Ok(true);
         }
@@ -2290,10 +2381,9 @@ impl DebugList {
         }
         let rr = right_rect(w);
 
-        for (i, label) in ["问题诊断", "谱面渲染", "制谱工作台", "热键管理"].iter().enumerate() {
-            search::focus(ui, label);
-            render_title(ui, *label, None, (w - 0.48).min(1.2));
-            self.tools[i].render_text(ui, rr, t, "打开", 0.4, false);
+        for (i, key) in DEBUG_TOOLS.iter().enumerate() {
+            render_title(ui, tl!(*key), None, (w - 0.48).min(1.2));
+            self.tools[i].render_text(ui, rr, t, tl!("tool-open"), 0.4, false);
             ui.dy(item_row_h());
             h += item_row_h();
         }

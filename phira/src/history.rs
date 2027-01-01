@@ -127,6 +127,42 @@ pub fn ensure_loaded() {
     with_records(|_| ());
 }
 
+/// A compact local ranking. Keep replay identities, timestamps, paths and judgement
+/// histograms out of the plugin snapshot.
+#[derive(Serialize)]
+pub(crate) struct ChartScore {
+    score: u32,
+    accuracy: f64,
+    max_combo: u32,
+    full_combo: bool,
+}
+
+pub(crate) fn top_scores(key: &str, by_accuracy: bool) -> Vec<ChartScore> {
+    with_records(|records| ranked_scores(records, key, by_accuracy))
+}
+
+fn ranked_scores(records: &[Record], key: &str, by_accuracy: bool) -> Vec<ChartScore> {
+    let mut ranked: Vec<_> = records.iter().filter(|r| r.rated && r.key == key).collect();
+    ranked.sort_unstable_by(|a, b| {
+        let score = (b.score, b.time).cmp(&(a.score, a.time));
+        if by_accuracy {
+            b.accuracy.total_cmp(&a.accuracy).then(score)
+        } else {
+            score
+        }
+    });
+    ranked
+        .into_iter()
+        .take(5)
+        .map(|r| ChartScore {
+            score: r.score,
+            accuracy: r.accuracy,
+            max_combo: r.max_combo,
+            full_combo: r.is_full_combo(),
+        })
+        .collect()
+}
+
 /// 全部记录（按时间从新到旧）。
 pub fn all() -> Vec<Record> {
     with_records(|it| {
@@ -249,6 +285,34 @@ pub fn record_play(
 #[cfg(test)]
 mod grade_tests {
     use super::*;
+    #[test]
+    fn plugin_ranking_filters_and_sorts_before_taking_five() {
+        let mut records: Vec<_> = (1..=6)
+            .map(|i| Record {
+                key: "local:sample".into(),
+                score: i * 100_000,
+                accuracy: 1.0 - i as f64 * 0.01,
+                rated: true,
+                ..Default::default()
+            })
+            .collect();
+        records.push(Record {
+            score: 999_999,
+            accuracy: 1.,
+            rated: false,
+            ..records[0].clone()
+        });
+        records.push(Record {
+            key: "local:other".into(),
+            score: 1_000_000,
+            accuracy: 1.,
+            ..records[0].clone()
+        });
+        let scores = ranked_scores(&records, "local:sample", false);
+        assert_eq!(scores.len(), 5);
+        assert_eq!(scores[0].score, 600_000);
+        assert_eq!(ranked_scores(&records, "local:sample", true)[0].score, 100_000);
+    }
     #[test]
     fn legacy_history_and_eight_grade_history_roundtrip_without_losing_counts() {
         let old: Record = serde_json::from_str(r#"{"counts":[3,2,1,0],"numOfNotes":6}"#).unwrap();

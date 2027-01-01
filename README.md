@@ -200,6 +200,9 @@ Android 制谱器会显示加载阶段，超时后可普通重试、使用默认
 
 ### 插件
 
+- **[PRO 横屏主题](docs/plugins/examples/pulse/)** 是面向横屏手机和平板的 v7 插件。点击圆盘展开菜单，上下滑动本地曲目翻页，选中后点「开始」直接游玩。
+- **[Phira Studio 界面编辑器](tools/ui-editor/index.html)** 可在桌面浏览器离线打开，拖拽制作首页、选曲页和子页，预览交互并导出 v7 插件 ZIP。参阅[编辑器使用说明](docs/plugins/ui-editor.md)。
+
 - **Phira Pro Plugin API v7** 支持替换首页和本地选曲、按条件查询谱面和曲绘、直接游玩以及原生补间动画。兼容 v1–v6 的谱面、结算、回放、长条样式与界面回调。在「设置 → 通用 → 插件管理」导入 ZIP 并启用。参阅[开发说明](docs/plugins/README.md)、[界面手册](docs/plugins/ui.md)、[选曲与导航](docs/plugins/ui-v7.md)和 [Prism 示例](docs/plugins/examples/prism/)。
 - **PRCA 回放分析**：从回放管理的「PRCA」入口选择回放、启动或取消分析，查看并保存报告图片。PRCA 0.3 需要 build 91 及以上宿主和对应插件；它是实验性证据工具，不输出作弊概率或自动作弊定论。支持范围和限制见 [PRCA 说明](docs/plugins/prca.md)。
 

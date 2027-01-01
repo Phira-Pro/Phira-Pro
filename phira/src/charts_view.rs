@@ -50,6 +50,90 @@ pub fn delete_local_chart(path: &str) -> Result<()> {
     Ok(())
 }
 
+// Reuse the native cached thumbnail for both the full-bleed backdrop and
+// the bright square. The scroll view still owns clipping, gestures and menus.
+fn banner(ui: &mut Ui, r: Rect, chart: &ChartItem, category: &str, selected: Option<usize>, symbol: Option<char>, t: f32) {
+    let info = &chart.info;
+    let cover = Rect::new(r.x, r.y, r.h, r.h);
+    ui.fill_path(&cover.rounded(0.012), chart.illu.shading(cover, t));
+    let body = Rect::new(cover.right() - 0.015, r.y, r.w - r.h + 0.015, r.h);
+    ui.fill_path(&body.rounded(0.012), (color_u8!(46, 58, 65, 249), (body.x, body.y), color_u8!(48, 63, 70, 193), (body.right(), body.y)));
+    let x = body.x + 0.018;
+    let w = body.w - 0.033;
+    let title = &info.name;
+    ui.text(title)
+        .anchor(0., 0.5)
+        .no_baseline()
+        .pos(x, r.y + r.h * 0.184)
+        .max_width(w)
+        .size(0.418)
+        .draw_using(&BOLD_FONT);
+    ui.text(&info.composer)
+        .anchor(0., 0.5)
+        .no_baseline()
+        .pos(x, r.y + r.h * 0.417)
+        .max_width(w)
+        .size(0.345)
+        .draw();
+    ui.text(tl!("browser-mapper","mapper"=>info.charter.as_str()))
+        .anchor(0., 0.5)
+        .no_baseline()
+        .pos(x, r.y + r.h * 0.61)
+        .max_width(w)
+        .size(0.296)
+        .color(color_u8!(179, 213, 227, 255))
+        .draw();
+    let y = r.y + r.h * 0.844;
+    let width = (ui.text(category).size(0.29).measure().w + 0.026).min(w * 0.43);
+    let tag = Rect::new(x, y - 0.014, width, 0.028);
+    ui.fill_path(&tag.rounded(0.014), color_u8!(184, 245, 111, 255));
+    ui.text(category)
+        .anchor(0.5, 0.5)
+        .no_baseline()
+        .pos(tag.center().x, y)
+        .size(0.29)
+        .max_width(width - 0.012)
+        .color(color_u8!(29, 43, 41, 255))
+        .draw();
+    let level = if info.level.is_empty() {
+        format!("{:.1}", info.difficulty)
+    } else {
+        info.level.clone()
+    };
+    let tone = match info.difficulty as u32 {
+        0..=6 => color_u8!(95, 229, 196, 255),
+        7..=10 => color_u8!(103, 203, 255, 255),
+        11..=13 => color_u8!(255, 211, 97, 255),
+        14..=15 => color_u8!(255, 117, 169, 255),
+        _ => color_u8!(190, 146, 255, 255),
+    };
+    ui.fill_circle(tag.right() + 0.016, y, 0.006, tone);
+    ui.text(level)
+        .anchor(0., 0.5)
+        .no_baseline()
+        .pos(tag.right() + 0.03, y)
+        .max_width(w - width - 0.032)
+        .size(0.31)
+        .color(tone)
+        .draw_using(&BOLD_FONT);
+    if let Some(index) = selected {
+        ui.fill_path(&cover.rounded(0.012), color_u8!(44, 100, 194, 188));
+        ui.text((index + 1).to_string())
+            .pos(cover.center().x, cover.center().y)
+            .anchor(0.5, 0.5)
+            .size(0.64)
+            .draw_using(&BOLD_FONT);
+    } else if let Some(symbol) = symbol {
+        ui.fill_circle(cover.x + 0.026, cover.y + 0.026, 0.021, semi_black(0.7));
+        ui.text(symbol.to_string())
+            .anchor(0.5, 0.5)
+            .no_baseline()
+            .pos(cover.x + 0.026, cover.y + 0.026)
+            .size(0.38)
+            .draw();
+    }
+}
+
 const CHART_PADDING: f32 = 0.013;
 const BACK_FADE_IN_TIME: f32 = 0.2;
 
@@ -139,6 +223,7 @@ pub struct ChartsView {
     pub picked: Option<ChartItem>,
     pub highlighted: Option<ChartRef>,
     pub fixed_layout: Option<(u32, f32)>,
+    pub(crate) banner_category: Option<String>,
 }
 
 impl ChartsView {
@@ -177,6 +262,7 @@ impl ChartsView {
             picked: None,
             highlighted: None,
             fixed_layout: None,
+            banner_category: None,
         }
     }
 
@@ -206,6 +292,10 @@ impl ChartsView {
     pub fn set(&mut self, t: f32, charts: Vec<ChartDisplayItem>) {
         self.charts = Some(charts);
         self.fader.sub(t);
+    }
+
+    pub(crate) fn first_chart(&self) -> Option<&ChartItem> {
+        self.charts.as_ref()?.iter().find_map(|item| item.chart.as_ref())
     }
 
     pub fn reset_scroll(&mut self) {
@@ -287,11 +377,11 @@ impl ChartsView {
                             });
                             if !removed {
                                 if self.selection_limit.is_some_and(|limit| sel.len() >= limit) {
-                                    show_message("课题只能选择三首曲目，请先取消一首").warn();
+                                    show_message(tl!("course-limit")).warn();
                                     continue;
                                 }
                                 if self.selection_limit.is_some() && r.find_local_path()?.is_none() {
-                                    show_message("请先下载此谱面，再加入课题").warn();
+                                    show_message(tl!("course-download")).warn();
                                     continue;
                                 }
                                 sel.push(r);
@@ -560,7 +650,7 @@ impl ChartsView {
                 }
                 let cw = r.w / self.row_num as f32;
                 let ch = self.row_height;
-                let p = CHART_PADDING;
+                let p = if self.banner_category.is_some() { 0.006 } else { CHART_PADDING };
                 let r = Rect::new(p, p, cw - p * 2., ch - p * 2.);
                 self.fader.reset();
                 self.fader.for_sub(|f| {
@@ -586,6 +676,10 @@ impl ChartsView {
 
                             let item = &mut charts[id as usize];
 
+                            if self.banner_category.is_some() {
+                                item.btn.config.radius = 0.012;
+                                item.btn.config.elevation = 0.;
+                            }
                             item.btn.render_shadow(ui, r, t, |ui, path| {
                                 let selected_color = Color::from_rgba(30, 136, 229, 255);
 
@@ -613,6 +707,10 @@ impl ChartsView {
                                         }
                                     }
 
+                                    if let Some(category) = &self.banner_category {
+                                        banner(ui, r, chart, category, selected, item.symbol, t);
+                                        return;
+                                    }
                                     ui.fill_path(&path, (semi_black(0.4 * c.a), (0., 0.), semi_black(0.8 * c.a), (0., ch)));
 
                                     let info = &chart.info;
@@ -664,10 +762,23 @@ impl ChartsView {
                                             .draw_using(&BOLD_FONT);
                                     }
                                 } else {
+                                    use crate::page::coll::{tl as page_tl, L10N_LOCAL};
+                                    if self.banner_category.is_some() {
+                                        ui.fill_path(&path, (color_u8!(80, 62, 113, 255), (r.x, r.y), color_u8!(49, 54, 75, 255), (r.right(), r.y)));
+                                        let icon = Rect::new(r.x + r.h * 0.26, r.y + r.h * 0.26, r.h * 0.48, r.h * 0.48);
+                                        ui.fill_rect(icon, (*self.icons.respack, icon, prpr::ext::ScaleType::Fit));
+                                        ui.text(page_tl!("label"))
+                                            .pos(r.x + r.h, r.center().y)
+                                            .anchor(0., 0.5)
+                                            .no_baseline()
+                                            .size(0.408)
+                                            .max_width(r.w - r.h - 0.02)
+                                            .draw_using(&BOLD_FONT);
+                                        return;
+                                    }
                                     ui.fill_path(&path, (*self.icons.r#abstract, r));
                                     ui.fill_path(&path, semi_black(0.2));
                                     let ct = r.center();
-                                    use crate::page::coll::{tl as page_tl, L10N_LOCAL};
                                     ui.text(page_tl!("label"))
                                         .pos(ct.x, ct.y)
                                         .anchor(0.5, 0.5)

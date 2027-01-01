@@ -2,6 +2,9 @@ use super::*;
 use crate::data::LocalChart;
 use rhai::Dynamic;
 
+#[path = "pulse_tests.rs"]
+mod pulse;
+
 fn prism() -> Installed {
     let manifest: Manifest = serde_json::from_str(include_str!("../../../../docs/plugins/examples/prism/manifest.json")).unwrap();
     Installed {
@@ -56,6 +59,36 @@ fn show(page: &'static str, time: f64) {
 }
 
 #[test]
+fn display_clock_is_only_available_in_v7_menus() {
+    let p = Permissions::new(&prism().manifest);
+    let clock = json!({"nodes":[{"kind":"clock","rect":[0.,0.,0.16,0.08]}]});
+    assert!(View::parse(clock.clone(), screen("home"), &p, &Value::Null).is_ok());
+    assert!(View::parse(clock.clone(), screen("home"), &Permissions::default(), &Value::Null).is_err());
+    assert!(View::parse(clock, screen("game"), &p, &Value::Null).is_err());
+}
+
+#[test]
+fn atlas_regions_require_valid_stretched_menu_images() {
+    let p = Permissions::new(&prism().manifest);
+    let image = json!({"kind":"image","image":"icon:play","rect":[0.,0.,0.1,0.1],"fit":"stretch","region":[0.875,0.5,0.125,0.5]});
+    let valid = |n: &Value, p: &Permissions| View::parse(json!({"nodes":[n]}), screen("home"), p, &Value::Null).is_ok();
+    assert!(valid(&image, &p));
+    assert!(!valid(&image, &Permissions::default()));
+    for (field, v) in [
+        ("kind", json!("rect")),
+        ("image", json!("missing")),
+        ("fit", json!("cover")),
+        ("region", json!([-0.1, 0, 1, 1])),
+        ("region", json!([0, 0, 0, 1])),
+        ("region", json!([0, 0.8, 1, 0.3])),
+    ] {
+        let mut invalid = image.clone();
+        invalid[field] = v;
+        assert!(!valid(&invalid, &p));
+    }
+}
+
+#[test]
 fn manual_quickplay_is_installable_and_works_with_an_empty_and_populated_library() {
     let manual = include_str!("../../../../docs/plugins/ui-v7.md");
     let snippet = |start: &str| manual.split_once(start).unwrap().1.split_once("```").unwrap().0.trim();
@@ -83,6 +116,55 @@ fn manual_quickplay_is_installable_and_works_with_an_empty_and_populated_library
 }
 
 #[test]
+#[ignore = "requires Node.js to generate the editor ZIPs"]
+fn studio_exports_run_in_the_native_ui_host() {
+    let tmp = tempfile::tempdir().unwrap();
+    plugins::tests::write_studio_packages(tmp.path());
+    let install = |name: &str| {
+        let index = tmp.path().join(format!("{name}.json"));
+        plugins::install_package(&tmp.path().join(format!("{name}.zip")), &index).unwrap();
+        let mut p = plugins::read_index_at(&index).unwrap().remove(0);
+        p.enabled = true;
+        start(p);
+    };
+    let button = |dest| inspect(|s| s.view.nodes.iter().find(|e| e.node.open == Some(dest)).unwrap().node.id.clone());
+    library::invalidate();
+    library::sync(&[]);
+    install("starfall");
+    show("home", 0.);
+    assert!(matches!(click(&button(Destination::NativeLibrary)), Response::Navigate(_)));
+    show("library", 0.);
+    let records = charts(7);
+    library::sync(&records);
+    show("library", 1.);
+    assert_eq!(tap(PageId::Library, "next"), Response::Consumed);
+    show("library", 2.);
+    assert_eq!(tap(PageId::Library, "row1"), Response::Consumed);
+    show("library", 3.);
+    let Response::Navigate(nav) = tap(PageId::Library, &button(Destination::Play)) else {
+        panic!()
+    };
+    assert_eq!(library::resolve(&nav.chart, &records).unwrap().info.name, "Track 6");
+    show("home", 4.);
+    let Response::Navigate(direct) = click(&button(Destination::Play)) else {
+        panic!()
+    };
+    assert_eq!(direct.chart, nav.chart);
+    search("studio.starfall", Destination::Search, Some("Author 3"));
+    show("library", 5.);
+    let Response::Navigate(detail) = tap(PageId::Library, &button(Destination::Detail)) else {
+        panic!()
+    };
+    assert_eq!(library::resolve(&detail.chart, &records).unwrap().info.name, "Track 3");
+    install("custom");
+    let mut panel = screen("panel");
+    panel.reduced_motion = true;
+    let menu = prepare_route(Some(panel), 0., None, Some("studio.custom"), "page1", None);
+    inspect(|s| assert!(s.view.nodes.iter().any(|e| e.node.image == "img1")));
+    assert!(menu.active);
+}
+
+#[test]
 fn theme_browses_searches_selects_and_returns_to_the_correct_chart() {
     let records = charts(7);
     library::invalidate();
@@ -105,7 +187,7 @@ fn theme_browses_searches_selects_and_returns_to_the_correct_chart() {
     assert_eq!(action.route, "shortcuts");
     let mut panel = screen("panel");
     panel.reduced_motion = true;
-    assert!(prepare_route(Some(panel), 0., None, Some(&action.owner), &action.route).active);
+    assert!(prepare_route(Some(panel), 0., None, Some(&action.owner), &action.route, None).active);
     inspect(|s| assert!(s.view.nodes.iter().any(|e| e.node.id == "home")));
     show("library", 1.);
     assert_eq!(tap(PageId::Library, "row1"), Response::Consumed);
@@ -129,7 +211,7 @@ fn theme_browses_searches_selects_and_returns_to_the_correct_chart() {
     assert_eq!(tap(PageId::Library, "order"), Response::Consumed);
     show("library", 1.);
     inspect(|s| assert_eq!(s.state["order"], 1));
-    search("example.prism", Some("aUTHor 2"));
+    search("example.prism", Destination::Search, Some("aUTHor 2"));
     show("library", 1.);
     let Response::Navigate(action) = tap(PageId::Library, "play") else {
         panic!()

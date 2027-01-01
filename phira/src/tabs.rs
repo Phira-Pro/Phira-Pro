@@ -71,6 +71,14 @@ impl<T> Tabs<T> {
         self.items.iter_mut().map(|item| &mut item.value)
     }
 
+    /// Preserve the same touch, selection and change notifications for custom tab layouts.
+    pub(crate) fn strip(&mut self, ui: &mut Ui, mut draw: impl FnMut(&mut Ui, usize, &str, bool) -> Rect) {
+        for (i, item) in self.items.iter_mut().enumerate() {
+            let hit = draw(ui, i, &(item.title)(), self.selected == i);
+            item.btn.set(ui, hit);
+        }
+    }
+
     pub fn changed(&mut self) -> bool {
         let changed = self.changed;
         self.changed = false;
@@ -117,9 +125,9 @@ impl<T> Tabs<T> {
     }
 
     fn fit_rows(mut row: Rect, count: f32, default_top: f32, reserved: Option<Rect>) -> Rect {
-        if let Some(space) = reserved.filter(|space| {
-            row.x < space.right() && row.right() > space.x && row.y < space.bottom() && row.y + row.h * count > space.y
-        }) {
+        if let Some(space) =
+            reserved.filter(|space| row.x < space.right() && row.right() > space.x && row.y < space.bottom() && row.y + row.h * count > space.y)
+        {
             let earliest_top = row.y.min(default_top);
             row.y = row.y.min((space.y - Self::MIN_ROW_HEIGHT * count).max(earliest_top));
             row.h = row.h.min((space.y - row.y).max(0.) / count);

@@ -1,5 +1,14 @@
 
 label = SETTINGS
+search-settings = Search settings
+search-settings-empty = No matching settings
+tool-diagnostics = Diagnostics
+tool-render = Chart rendering
+tool-workshop = Chart editor
+tool-hotkeys = Keyboard shortcuts
+tool-open = Open
+cover-image-size = The image must be 32 MB or smaller.
+cover-image-unreadable = Could not read the cover image.
 
 general = General
 audio = Audio

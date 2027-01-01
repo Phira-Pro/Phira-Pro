@@ -1,0 +1,12 @@
+{
+  "api": 7,
+  "id": "phira.theme.pulse",
+  "name": "PRO",
+  "version": "1.4.0",
+  "author": "Phira Pro",
+  "description": "轻点 PRO 展开菜单。跟随游戏语言切换中英文。 Tap PRO for the menu. English and Chinese follow the game language.",
+  "permissions": ["ui.render", "ui.interact", "ui.override", "library.read", "navigation", "ui.animation"],
+  "settings": { "motion": true, "artwork": true, "scale": 0.86, "language": "auto" },
+  "assets": { "ui": { "nativeBackground": "dusk" } },
+  "assetFiles": { "uiImages": "images.json" }
+}

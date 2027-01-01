@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">
+  <title>Phira Studio · 界面编辑器</title>
+  <link rel="stylesheet" href="editor.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="31" height="32" viewBox="0 0 32 32" aria-hidden="true">
+      <path fill="#704AF1" d="M1 25 12 5h8L9 25z"/>
+      <path fill="#AA90FF" d="M13 25 24 5h7L20 25z"/>
+      <path fill="#5030BF" d="M1 25 5.4 17H13.4L9 25z"/>
+    </svg>
+    <b>Phira Studio</b>
+  </div>
+  <div class="project">
+    <button id="file" class="file" aria-haspopup="true" aria-expanded="false" title="文件和工程设置"><span id="title"></span><i data-i="down"></i></button>
+    <div id="files" class="menu" hidden>
+      <button data-cmd="meta"><i data-i="pen"></i>工程信息</button>
+      <button data-cmd="new"><i data-i="plus"></i>新建工程</button>
+      <button data-cmd="open"><i data-i="folder"></i>打开工程 / 插件 ZIP<kbd>Ctrl O</kbd></button>
+      <button data-cmd="save"><i data-i="save"></i>保存工程 JSON<kbd>Ctrl S</kbd></button>
+      <hr>
+      <button data-cmd="help"><i data-i="help"></i>使用说明与快捷键</button>
+    </div>
+  </div>
+  <nav id="pages" aria-label="编辑页面"></nav>
+  <div class="head-actions">
+    <button class="border" data-cmd="preview" title="预览交互 (P)"><i data-i="play"></i>预览</button>
+    <button class="primary" data-cmd="export"><i data-i="export"></i>导出插件</button>
+  </div>
+</header>
+<main>
+  <aside class="left">
+    <section class="palette">
+      <h2>组件库<span class="muted">点击或拖入</span></h2>
+      <div id="tools"></div>
+    </section>
+    <section class="stack">
+      <h2>图层 <small id="count"></small><span class="spacer"></span>
+        <button class="icon" data-cmd="raise" title="上移一层 (])"><i data-i="raise"></i></button>
+        <button class="icon" data-cmd="lower" title="下移一层 ([)"><i data-i="lower"></i></button>
+      </h2>
+      <div id="layers"></div>
+      <button id="backdrop" data-cmd="page"><i data-i="background"></i>页面背景<span class="spacer"></span><i data-i="right"></i></button>
+    </section>
+  </aside>
+  <div id="center">
+    <div class="toolbar">
+      <div class="toolset">
+        <button class="icon" data-cmd="undo" title="撤销 (Ctrl Z)"><i data-i="undo"></i></button>
+        <button class="icon" data-cmd="redo" title="重做 (Ctrl Shift Z)"><i data-i="redo"></i></button>
+        <div class="bar"></div>
+        <button class="icon on" data-cmd="pointer" title="选择 (V)"><i data-i="pointer"></i></button>
+        <button class="icon" data-cmd="hand" title="平移画布 (H 或按住空格)"><i data-i="hand"></i></button>
+      </div>
+      <label class="ratio"><i data-i="monitor"></i>
+        <select id="ratio" aria-label="预览屏幕比例">
+          <option value="16/9">16 : 9</option><option value="21/9">21 : 9</option><option value="4/3">4 : 3</option>
+        </select>
+      </label>
+      <div class="toolset">
+        <button class="icon" data-cmd="snap" title="智能吸附 (S)"><i data-i="magnet"></i></button>
+        <button class="icon" data-cmd="grid" title="显示网格 (G)"><i data-i="grid"></i></button>
+        <div class="bar"></div>
+        <button class="icon" data-cmd="out" title="缩小"><i data-i="minus"></i></button>
+        <button data-cmd="fit" id="zoom" title="适应窗口 (0)"></button>
+        <button class="icon" data-cmd="in" title="放大"><i data-i="plus"></i></button>
+      </div>
+    </div>
+    <div id="previewbar" hidden>
+      <span><i data-i="play"></i>交互预览</span>
+      <label><input type="checkbox" id="empty"> 模拟空谱库</label>
+      <button data-cmd="replay"><i data-i="redo"></i>重播动画</button>
+      <button data-cmd="preview" class="border">退出预览 <kbd>Esc</kbd></button>
+    </div>
+    <div id="workspace">
+      <div id="frame">
+        <div class="caption"><span id="frameName"></span><span id="frameSize"></span></div>
+        <div id="canvas">
+          <div id="wall"></div>
+          <div id="stage"></div>
+          <div id="host"></div>
+        </div>
+        <div id="selection"></div>
+      </div>
+      <div class="quick" id="quick">
+        <button data-cmd="duplicate" title="复制图层 (Ctrl D)"><i data-i="copy"></i>复制</button>
+        <button data-cmd="lock" id="lock"></button>
+        <div class="bar"></div>
+        <button data-cmd="delete" title="删除 (Delete)"><i data-i="trash"></i>删除</button>
+      </div>
+    </div>
+  </div>
+  <aside class="right">
+    <nav class="tabs"><button data-cmd="properties">组件属性</button><button data-cmd="page">页面设置</button></nav>
+    <div id="inspector"></div>
+  </aside>
+</main>
+<footer>
+  <span id="saved"></span>
+  <span id="tip">双击编辑文字 · 方向键微调 · 按住空格平移</span>
+  <span class="spacer"></span>
+  <span>Plugin API v7</span>
+  <button data-cmd="help"><i data-i="help"></i>快捷键</button>
+</footer>
+<dialog id="dialog" aria-labelledby="modalTitle"></dialog>
+<div role="status" id="toast" hidden></div>
+<input type="file" id="open" hidden accept=".json,.zip">
+<input type="file" id="picture" hidden accept="image/png,image/jpeg,image/webp">
+<script src="model.js"></script>
+<script src="archive.js"></script>
+<script src="export.js"></script>
+<script src="art.js"></script>
+<script src="icons.js"></script>
+<script src="preview.js"></script>
+<script src="inspector.js"></script>
+<script src="editor.js"></script>
+</body>
+</html>

@@ -202,7 +202,7 @@ Path("images.json").write_text(json.dumps(images), encoding="utf-8")
 ## 限制与调试
 
 - 单次 `on_ui` 固定 25,000 个 Rhai 操作，字符串上限 128 KiB，数组和 Map 各最多 65,536 项。操作上限独立于管理页的分析预算。返回 JSON 最多 32 KiB，嵌套深度最多 24，所有数值必须有限。
-- `behind` 与 `nodes` 合计最多 128 个节点，包含分组，最多嵌套 6 层分组。单个节点的文字最多 512 个字符，整页最多 4,096 个字符。
+- `behind` 与 `nodes` 通常合计最多 128 个节点，包含分组。支持 `ctx.library.filters` 的客户端为启用 `library.read` 且使用 `replace_page` 接管选曲页的 v7 主题提供 192 个节点。分组最多嵌套 6 层。单个节点的文字最多 512 个字符，整页最多 4,096 个字符。
 - 拼错字段、未知槽位、遗漏权限、非法图片、重复交互 ID 或预算超限会导致导入失败或暂停该插件。运行期失败会撤销该插件的界面与命中区域。在管理页点「详情」查看原因。刷新使用已安装脚本，更新脚本需要重新导入 ZIP，删除旧版前请备份设置。
 - 如果页面没有显示，先确认 `ctx.page`、坐标与权限。只读场景需要返回纯显示节点。普通空页面可以返回 `#{ refresh_hz: 0 }`，避免无效的周期调用。
 - 开发者可运行 `cargo test -p phira --lib --no-default-features plugins::ui::`。Windows 上另用 `cargo test -p phira --lib --no-default-features orbit_native_ui_and_recovery -- --ignored --test-threads=1` 检查渲染、触摸、管理页、状态保存和停用恢复。

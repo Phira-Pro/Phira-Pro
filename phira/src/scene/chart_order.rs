@@ -102,11 +102,11 @@ impl ChartOrder {
             Self::Name => tl!("name"),
             Self::Difficulty => tl!("difficulty"),
             Self::Rating => tl!("rating"),
-            Self::Composer => "曲师".into(),
-            Self::Charter => "谱师".into(),
-            Self::Score => "本地分数".into(),
-            Self::Accuracy => "本地准度".into(),
-            Self::Unplayed => "游玩状态".into(),
+            Self::Composer => tl!("composer"),
+            Self::Charter => tl!("charter"),
+            Self::Score => tl!("score"),
+            Self::Accuracy => tl!("accuracy"),
+            Self::Unplayed => tl!("played"),
         }
     }
 

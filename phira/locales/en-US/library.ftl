@@ -1,5 +1,26 @@
 
 label = LIBRARY
+browser-title = Chart browser
+browser-hint = Search by song, artist or mapper
+browser-source = Category
+browser-sort = Sort by
+browser-filter = Filters
+browser-fav = Favorites
+browser-course = Course
+browser-leave = Exit course
+browser-start = Play
+browser-choose = Choose three charts to start.
+browser-missing = Download or import the missing chart first.
+browser-get = Please download this chart first.
+browser-grid = Grid
+browser-list = List
+browser-all = All
+browser-not-played = Unplayed
+browser-played = Played
+browser-no-fc = No full combo
+browser-actions = Actions
+browser-select = Selection
+browser-cancel = Cancel
 
 local = Local
 popular = Popular

@@ -52,13 +52,20 @@ impl Images {
         if let Some(key) = name.strip_prefix("cover:").filter(|_| !self.0.contains_key(name)) {
             return super::library::texture(key);
         }
+        if let Some(key) = name.strip_prefix("backdrop:").filter(|_| !self.0.contains_key(name)) {
+            return super::library::backdrop(key);
+        }
+        self.owned_texture(name).map(|tex| *tex)
+    }
+
+    pub(super) fn owned_texture(&mut self, name: &str) -> Option<SafeTexture> {
         let image = self.0.get_mut(name)?;
         if let Image::Pixels(data) = image {
             let texture = Texture2D::from_rgba8(data.width() as u16, data.height() as u16, data.as_raw());
             *image = Image::Uploaded(texture.into());
         }
         match image {
-            Image::Uploaded(texture) => Some(**texture),
+            Image::Uploaded(texture) => Some(texture.clone()),
             Image::Pixels(_) => None,
         }
     }

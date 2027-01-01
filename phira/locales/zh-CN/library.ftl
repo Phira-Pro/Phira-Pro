@@ -1,5 +1,26 @@
 
 label = 谱面库
+browser-title = 谱面列表
+browser-hint = 输入曲名、曲师或谱师
+browser-source = 分类
+browser-sort = 排序方式
+browser-filter = 筛选
+browser-fav = 收藏夹
+browser-course = 课题模式
+browser-leave = 退出课题
+browser-start = 开始游玩
+browser-choose = 请选择三首曲目后开始游玩
+browser-missing = 缺少课题谱面，请先下载或导入
+browser-get = 请先下载这首谱面
+browser-grid = 网格
+browser-list = 列表
+browser-all = 全部
+browser-not-played = 未游玩
+browser-played = 已游玩
+browser-no-fc = 未全连
+browser-actions = 操作
+browser-select = 选择
+browser-cancel = 取消
 
 local = 本地
 popular = 热门

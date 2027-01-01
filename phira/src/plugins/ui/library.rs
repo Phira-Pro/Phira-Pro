@@ -2,7 +2,10 @@
 //! Only the main thread owns thumbnails and the per-callback query allowance.
 use crate::{data::LocalChart, page::Illustration};
 use macroquad::prelude::Texture2D;
-use prpr::ext::BLACK_TEXTURE;
+use prpr::{
+    ext::{SafeTexture, BLACK_TEXTURE},
+    task::Task,
+};
 use rhai::{Dynamic, Engine, ImmutableString};
 use serde_json::{json, Value};
 use std::{cell::RefCell, collections::HashMap};
@@ -15,6 +18,38 @@ struct Entry {
     search: String,
     id: Option<i32>,
     updated: Option<i64>,
+}
+
+#[derive(serde::Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct Filter {
+    min_difficulty: Option<f64>,
+    max_difficulty: Option<f64>,
+    record: RecordFilter,
+}
+
+#[derive(serde::Deserialize, Default, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum RecordFilter {
+    #[default]
+    All,
+    Played,
+    Unplayed,
+    FullCombo,
+}
+
+impl Filter {
+    fn matches(&self, item: &Value) -> bool {
+        let d = item["difficulty"].as_f64().unwrap_or_default();
+        self.min_difficulty.is_none_or(|min| d >= min)
+            && self.max_difficulty.is_none_or(|max| d <= max)
+            && match self.record {
+                RecordFilter::All => true,
+                RecordFilter::Played => item["has_record"] == true,
+                RecordFilter::Unplayed => item["has_record"] == false,
+                RecordFilter::FullCombo => item["full_combo"] == true,
+            }
+    }
 }
 
 fn short(text: &str) -> String {
@@ -31,9 +66,44 @@ struct Catalog {
     by_key: HashMap<String, usize>,
     sorted: HashMap<String, Vec<usize>>,
     covers: HashMap<String, (Illustration, bool)>,
+    backdrop: Option<Backdrop>,
     dirty: bool,
     revision: u64,
     budget: u8,
+}
+
+// Only one larger texture is kept for the selected chart, even when several
+// themes are active. During rapid scrolling keep using the cheap thumbnails.
+struct Backdrop {
+    key: String,
+    task: Option<Task<Option<image::DynamicImage>>>,
+    texture: Option<SafeTexture>,
+    used: bool,
+}
+
+impl Backdrop {
+    fn pending(&self) -> bool {
+        self.task.as_ref().is_some_and(|t| !t.ok())
+    }
+}
+
+async fn decode_backdrop(path: String) -> Option<image::DynamicImage> {
+    let mut fs = crate::scene::fs_from_path(&path).ok()?;
+    let info = prpr::fs::load_info(&mut *fs).await.ok()?;
+    let bytes = fs.load_file(&info.illustration).await.ok()?;
+    let mut source = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(96 << 20);
+    source.limits(limits);
+    let image = source.decode().ok()?;
+    let image = if image.width() > 1280 || image.height() > 800 {
+        image.thumbnail(1280, 800)
+    } else {
+        image
+    };
+    Some(crate::images::Images::gpu_ready(image))
 }
 
 thread_local! { static LIBRARY: RefCell<Catalog> = RefCell::default(); }
@@ -52,6 +122,7 @@ pub(super) fn sync(charts: &[LocalChart]) {
         c.by_key.clear();
         c.sorted.clear();
         c.covers.clear();
+        c.backdrop = None;
         c.dirty = false;
         c.revision += 1;
         for chart in charts {
@@ -68,7 +139,8 @@ pub(super) fn sync(charts: &[LocalChart]) {
                 "difficulty":if info.difficulty.is_finite() { info.difficulty } else { 0. },
                 "score":record.map_or(0, |r|r.score), "accuracy":record.map_or(0., |r|r.accuracy),
                 "full_combo":record.is_some_and(|r|r.full_combo), "has_record":record.is_some(),
-                "cover":format!("cover:{key}"),
+                "cover":format!("cover:{key}"), "backdrop":format!("backdrop:{key}"),
+                "mods":super::mods::names(chart.mods),
             });
             let search = ["name", "composer", "charter", "level"]
                 .map(|k| data[k].as_str().unwrap())
@@ -108,7 +180,7 @@ pub(crate) fn resolve<'a>(key: &str, charts: &'a [LocalChart]) -> Option<&'a Loc
 }
 
 impl Catalog {
-    fn query(&mut self, start: i64, limit: i64, search: &str, order: &str) -> Result<Dynamic, Box<rhai::EvalAltResult>> {
+    fn query(&mut self, start: i64, limit: i64, search: &str, order: &str, filter: Option<Filter>) -> Result<Dynamic, Box<rhai::EvalAltResult>> {
         if self.budget < 2 || !(1..=48).contains(&limit) || start < 0 || search.len() > 256 {
             return Err("library_query 仅限授权菜单，注意分页范围和查询预算".into());
         }
@@ -135,10 +207,14 @@ impl Catalog {
         });
         let term = search.trim().to_lowercase();
         let matches;
-        let rows: &[usize] = if term.is_empty() {
+        let rows: &[usize] = if term.is_empty() && filter.is_none() {
             indices
         } else {
-            matches = indices.iter().copied().filter(|&i| entries[i].search.contains(&term)).collect::<Vec<_>>();
+            matches = indices
+                .iter()
+                .copied()
+                .filter(|&i| (term.is_empty() || entries[i].search.contains(&term)) && filter.as_ref().is_none_or(|f| f.matches(&entries[i].data)))
+                .collect::<Vec<_>>();
             &matches
         };
         let total = rows.len();
@@ -155,8 +231,24 @@ impl Catalog {
 }
 
 pub(crate) fn register(engine: &mut Engine) {
+    super::mods::register(engine);
     engine.register_fn("library_query", |start: i64, limit: i64, search: ImmutableString, order: ImmutableString| {
-        LIBRARY.with(|c| c.borrow_mut().query(start, limit, &search, &order))
+        LIBRARY.with(|c| c.borrow_mut().query(start, limit, &search, &order, None))
+    });
+    engine.register_fn("library_query", |start: i64, limit: i64, search: ImmutableString, order: ImmutableString, filter: rhai::Map| {
+        let f: Filter = rhai::serde::from_dynamic(&Dynamic::from_map(filter)).map_err(|e| e.to_string())?;
+        let min = f.min_difficulty.unwrap_or(f64::MIN);
+        let max = f.max_difficulty.unwrap_or(f64::MAX);
+        if !min.is_finite() || !max.is_finite() || min > max {
+            return Err("谱面难度范围无效".into());
+        }
+        LIBRARY.with(|c| c.borrow_mut().query(start, limit, &search, &order, Some(f)))
+    });
+    engine.register_fn("library_scores", |key: ImmutableString| scores(&key, false));
+    engine.register_fn("library_scores", |key: ImmutableString, order: ImmutableString| match order.as_str() {
+        "score" => scores(&key, false),
+        "accuracy" => scores(&key, true),
+        _ => Err("library_scores 排序字段无效".into()),
     });
     engine.register_fn("library_get", |key: ImmutableString| -> Result<Dynamic, Box<rhai::EvalAltResult>> {
         LIBRARY.with(|c| {
@@ -171,6 +263,23 @@ pub(crate) fn register(engine: &mut Engine) {
             rhai::serde::to_dynamic(&c.entries[i].data).map_err(|e| e.to_string().into())
         })
     });
+}
+
+fn scores(key: &str, by_accuracy: bool) -> Result<Dynamic, Box<rhai::EvalAltResult>> {
+    LIBRARY.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.budget < 2 {
+            return Err("library_scores 只能在菜单界面预算内调用".into());
+        }
+        c.budget -= 2;
+        let Some(&i) = c.by_key.get(key) else {
+            return Ok(Dynamic::from_array(vec![]));
+        };
+        let entry = &c.entries[i];
+        let id = crate::replay::key_for(entry.id, Some(&entry.path));
+        let scores = crate::history::top_scores(&id, by_accuracy);
+        rhai::serde::to_dynamic(scores).map_err(|e| e.to_string().into())
+    })
 }
 
 pub(super) fn scoped<T>(f: impl FnOnce() -> T) -> T {
@@ -189,20 +298,53 @@ pub(super) fn scoped<T>(f: impl FnOnce() -> T) -> T {
 // thumbnail service, upload on the render thread, and cap outstanding work.
 pub(super) fn begin_frame() {
     LIBRARY.with(|c| {
-        c.borrow_mut()
-            .covers
-            .retain(|_, (cover, used)| std::mem::take(used) || cover.task.as_ref().is_some_and(|t| !t.ok()))
+        let mut c = c.borrow_mut();
+        c.covers
+            .retain(|_, (cover, used)| std::mem::take(used) || cover.task.as_ref().is_some_and(|t| !t.ok()));
+        if c.backdrop.as_mut().is_some_and(|b| !std::mem::take(&mut b.used) && !b.pending()) {
+            c.backdrop = None;
+        }
     });
 }
 
 #[cfg(all(test, target_os = "windows"))]
 pub(crate) fn loaded_covers() -> usize {
     LIBRARY.with(|c| {
+        if c.borrow().backdrop.as_ref().is_some_and(|b| b.task.is_some()) {
+            return 0;
+        }
         c.borrow()
             .covers
             .values()
             .filter(|(image, _)| image.task.is_none() && image.texture.0.width() > 1.)
             .count()
+    })
+}
+
+pub(super) fn backdrop(key: &str) -> Option<Texture2D> {
+    let thumbnail = texture(key)?;
+    LIBRARY.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.backdrop.as_ref().is_none_or(|b| b.key != key) {
+            if c.backdrop.as_ref().is_some_and(|b| b.used || b.pending()) || c.covers.values().filter(|(cover, _)| cover.task.is_some()).count() >= 6
+            {
+                return Some(thumbnail);
+            }
+            let path = c.entries[*c.by_key.get(key)?].path.clone();
+            c.backdrop = Some(Backdrop {
+                key: key.to_owned(),
+                used: true,
+                task: Some(Task::new(decode_backdrop(path))),
+                texture: None,
+            });
+        }
+        let b = c.backdrop.as_mut()?;
+        b.used = true;
+        if let Some(result) = b.task.as_mut().and_then(Task::take) {
+            b.texture = result.map(Into::into);
+            b.task = None;
+        }
+        Some(b.texture.as_ref().map_or(thumbnail, |t| **t))
     })
 }
 
@@ -212,7 +354,8 @@ pub(super) fn texture(key: &str) -> Option<Texture2D> {
         if !c.covers.contains_key(key) {
             // Dropping a Task does not cancel its work. Count pending decodes even
             // when a fast page turn has just moved them off screen.
-            if c.covers.len() >= 48 || c.covers.values().filter(|(cover, _)| cover.task.is_some()).count() >= 6 {
+            let busy = usize::from(c.backdrop.as_ref().is_some_and(Backdrop::pending));
+            if c.covers.len() >= 48 || busy + c.covers.values().filter(|(cover, _)| cover.task.is_some()).count() >= 6 {
                 return None;
             }
             let item = &c.entries[*c.by_key.get(key)?];

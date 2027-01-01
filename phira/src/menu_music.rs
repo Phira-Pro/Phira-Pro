@@ -5,7 +5,11 @@ use prpr::{task::Task, ui::UI_AUDIO};
 use rand::{seq::SliceRandom, thread_rng};
 use sasa::{AudioClip, Music, MusicParams};
 
+mod tempo;
+use tempo::Tempo;
+
 struct Loaded {
+    tempo: Option<Tempo>,
     clip: AudioClip,
     title: String,
     path: Option<String>,
@@ -21,6 +25,7 @@ pub struct MenuMusic {
     pub custom: bool,
     pub user_paused: bool,
     task: Option<Task<Result<Loaded>>>,
+    tempo: Option<Tempo>,
     gain: f32,
     applied_amplifier: Option<f32>,
     last_path: Option<String>,
@@ -55,6 +60,13 @@ impl MenuMusic {
     }
     pub fn position(&self) -> f64 {
         self.music.as_ref().map_or(0., |it| it.position()).clamp(0., self.duration)
+    }
+    pub(crate) fn beat_phase(&mut self) -> Option<f32> {
+        if !self.active || self.user_paused || self.muted() {
+            return Some(1.);
+        }
+        let position = self.position();
+        self.tempo.as_mut()?.phase(position)
     }
     pub fn muted(&self) -> bool {
         let config = &get_data().config;
@@ -108,6 +120,7 @@ impl MenuMusic {
     pub fn refresh(&mut self) {
         self.task = None;
         self.music = None;
+        self.tempo = None;
         self.applied_amplifier = None;
         self.title.clear();
         self.duration = 0.;
@@ -239,6 +252,7 @@ impl MenuMusic {
                     .unwrap_or_else(|| path.file_name().unwrap_or_default().to_string_lossy().into_owned());
                 let gain = prpr::audio::music_normalization_gain(&clip);
                 return Ok(Loaded {
+                    tempo: Tempo::estimate(&clip, 0.),
                     clip,
                     title,
                     path: None,
@@ -256,7 +270,14 @@ impl MenuMusic {
                     }
                     let start = preview_position(info.preview_start, clip.length());
                     let gain = prpr::audio::music_normalization_gain(&clip);
+                    let tempo = fs
+                        .load_file(&info.chart)
+                        .await
+                        .ok()
+                        .and_then(|bytes| Tempo::read(&bytes, info.offset))
+                        .or_else(|| Tempo::estimate(&clip, start));
                     Ok(Loaded {
+                        tempo,
                         clip,
                         title: info.name,
                         path: Some(path.clone()),
@@ -306,6 +327,7 @@ impl MenuMusic {
                     self.applied_amplifier = Some(amplifier);
                     self.duration = loaded.clip.length();
                     self.title = loaded.title;
+                    self.tempo = loaded.tempo;
                     if let Some(path) = &loaded.path {
                         if !self.navigating && self.history.last() != Some(path) {
                             if let Some(cursor) = self.history_cursor {
@@ -391,11 +413,14 @@ mod tests {
             let info = prpr::info::ChartInfo {
                 name: title.into(),
                 music: "song.wav".into(),
+                chart: "chart.json".into(),
                 preview_start: preview,
                 ..Default::default()
             };
             std::fs::write(chart.join("info.yml"), serde_yaml::to_string(&info).unwrap()).unwrap();
             std::fs::write(chart.join("song.wav"), &wav).unwrap();
+            let bpm = if path == "a" { 120 } else { 180 };
+            std::fs::write(chart.join("chart.json"), format!(r#"{{"judgeLineList":[{{"bpm":{bpm}}}]}}"#)).unwrap();
             get_data_mut().charts.push(LocalChart {
                 info: info.into(),
                 local_path: path.into(),
@@ -411,8 +436,11 @@ mod tests {
                 next_frame().await;
                 assert!(std::time::Instant::now() < deadline, "menu music load must complete");
             }
-            for _ in 0..3 {
+            // seek_to and fade_in are queued. A headless renderer can finish
+            // several frames before the first audio callback has run.
+            while player.position() == 0. {
                 next_frame().await;
+                assert!(std::time::Instant::now() < deadline, "audio backend did not start playback");
             }
         }
         let mut player = MenuMusic::default();
@@ -420,10 +448,15 @@ mod tests {
         player.refresh();
         loaded(&mut player).await;
         assert!(!player.custom && player.duration == 3.);
-        assert!(player.position() >= 1. && player.position() < 1.5, "start from chart preview");
+        assert!(player.position() >= 1. && player.position() < 1.5, "start from chart preview, got {}", player.position());
+        let beats = if player.title == "Menu A" { 2. } else { 3. };
+        let phase = player.beat_phase().unwrap();
+        let diff = (phase - ((player.position() * beats).fract() as f32)).abs();
+        assert!(diff.min(1. - diff) < 0.08, "pulse should use the playing track's tempo");
         get_data_mut().config.volume_bgm = 0.;
         player.update().unwrap();
         assert!(player.muted());
+        assert_eq!(player.beat_phase(), Some(1.));
         assert_eq!(player.applied_amplifier, Some(0.), "volume changes apply without a scene dirty flag");
         player.toggle().unwrap();
         assert!(!player.muted() && !player.user_paused, "explicit Play restores muted background music");
@@ -459,9 +492,12 @@ mod tests {
         loaded(&mut player).await;
         assert_eq!(player.title, second);
         player.toggle().unwrap();
-        for _ in 0..3 {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while !player.music.as_mut().unwrap().paused() {
             next_frame().await;
+            assert!(std::time::Instant::now() < deadline, "pause not applied");
         }
+        assert_eq!(player.beat_phase(), Some(1.));
         let stopped = player.position();
         player.set_active(false).unwrap();
         player.set_active(true).unwrap();
@@ -489,7 +525,8 @@ mod tests {
         assert!(!player.loading(), "custom BGM disables random");
         for _ in 0..3 {
             player.music.as_mut().unwrap().seek_to(2.98).unwrap();
-            for _ in 0..10 {
+            let started = std::time::Instant::now();
+            while started.elapsed() < std::time::Duration::from_millis(120) {
                 next_frame().await;
                 player.update().unwrap();
             }

@@ -1,6 +1,8 @@
 # Phira Pro Plugin API v7 · 插件开发说明
 
-**开发界面插件**请从[控件和最小面板](ui.md)开始。使用 [v7 选曲与导航 API](ui-v7.md) 可以接管首页和本地谱库，按条件查询谱面、播放原生动画并启动正常游玩。完整示例包括 [Prism](examples/prism/) 和 [Orbit](examples/orbit/)。v1–v6 插件可继续使用原有清单与回调。
+想直接拖拽设计首页和选曲页，可以在桌面浏览器中打开 [Phira Studio](../../tools/ui-editor/index.html)。编辑器支持预览、保存工程和导出可安装的 v7 主题。参阅[操作说明](ui-editor.md)。
+
+**开发界面插件**请从[控件和最小面板](ui.md)开始。使用 [v7 选曲与导航 API](ui-v7.md) 可以接管首页和本地谱库，按条件查询谱面、播放原生动画并启动正常游玩。完整示例包括 [PRO 横屏主题](examples/pulse/)、[Prism](examples/prism/) 和 [Orbit](examples/orbit/)。v1–v6 插件可继续使用原有清单与回调。
 
 ## 插件系统如何工作
 

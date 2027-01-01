@@ -44,6 +44,7 @@ pub mod render;
 pub use render::RenderPage;
 
 mod search_bar;
+mod themed;
 
 mod transfer;
 use tokio::sync::Notify;
@@ -571,6 +572,10 @@ pub enum NextPage {
 }
 
 pub trait Page {
+    fn themed(&self) -> bool {
+        false
+    }
+
     fn label(&self) -> Cow<'static, str>;
 
     /// Only explicitly supported pages expose plugin layers. A modal can temporarily opt out.

@@ -99,14 +99,19 @@ if ctx.page == "home" {
 | `ctx.selected` | 当前插件最近选择、查看详情或启动的谱面 key，初始或失效时为空字符串 |
 | `ctx.search` | 此插件最近一次原生搜索输入，初始为空字符串，最多 64 个字符 |
 | `library_query(start, limit, search, order)` | 返回 `#{total,offset,items}`。`total` 是匹配条目数，`offset` 是实际起始位置，`items` 是谱面数组 |
+| `library_query(start, limit, search, order, filter)` | `ctx.library.filters == true` 时可用。在分页前叠加难度及成绩筛选，返回筛选后的总数和条目 |
 | `library_get(key)` | 返回单个谱面对象，失效或未选择时为 Rhai 的 `()` |
+| `library_scores(key)`、`library_scores(key, order)` | `ctx.library.scores == true` 时可用。按分数（默认 `"score"`）或准确率（`"accuracy"`）降序返回本机该谱面最多五次有效计分记录。每项含 `score`、`accuracy`、`max_combo` 和 `full_combo`。无历史或 key 失效时返回空数组 |
 
 - `start` 是从 0 开始的非负偏移，越界时回到最后一页。`limit` 取 1–48，空列表返回 `offset:0` 和空数组。
 - `search` 最多 256 字节，在曲名、曲师、谱师和等级中按子串匹配，忽略大小写。`""` 匹配全部。
 - `order` 可用 `default`、`name`、`composer`、`charter`、`level`、`difficulty`、`score`、`accuracy`，前缀 `-` 表示降序，例如 `"-difficulty"`。`default` 沿用本地数据顺序。
-- 每次回调有 8 个查询额度。`library_query` 用 2 个，`library_get` 用 1 个。只请求当前页面所需的条目。直接把整份查询结果返回到 `state` 容易超过 8 KiB，建议只保留页码与排序偏好。
+- 可选的 `filter` 是对象，允许 `min_difficulty` 与 `max_difficulty` 两个包含端点的有限数字，以及 `record` 字符串（`"all"`、`"played"`、`"unplayed"` 或 `"full_combo"`）。例如 `#{min_difficulty:10.0, record:"unplayed"}` 查询难度至少为 10 且没有本地成绩的谱面。未填写的条件默认不限，未知字段和反向区间将报错。
+- 每次回调有 8 个查询额度。`library_query` 和 `library_scores` 各用 2 个，`library_get` 用 1 个。只请求当前页面所需的条目。直接把整份查询结果返回到 `state` 容易超过 8 KiB，建议只保留页码与排序偏好。
 - 条目包含 `key`、`id`、`name`、`level`、`difficulty`、`composer`、`charter`、`illustrator`、`cover`、`has_record`、`score`、`accuracy`、`full_combo`。无在线 ID 时 `id` 为 `()`。文字字段最多 128 个字符。成绩是当前本地最佳记录，无记录时数值为零。
-- `key` 是宿主产生的临时标识，不能用文件路径、在线 ID 或数组下标代替。请在每次进入页面后重新查询，不要将它作为永久 ID。`cover` 可以直接交给 `image` 节点，使用原生异步缩略图缓存。最多同时保留 48 张，最多同时发起 6 个解码任务。
+- `key` 是宿主产生的临时标识，不能用文件路径、在线 ID 或数组下标代替。请在每次进入页面后重新查询，不要将它作为永久 ID。`cover` 可以直接交给 `image` 节点，使用原生异步缩略图缓存。最多同时保留 48 张缩略图。
+- 在 `chart.contains("backdrop")` 时，可以把 `chart.backdrop` 用作全屏曲绘。加载时先显示缩略图，完成后自动切换至最高 1280 × 800 的等比曲绘。宿主仅保留一张大图，大图与缩略图合计最多同时发起 6 个解码任务。列表中的其他条目继续使用 `chart.cover`。
+- v7 客户端的能力可能不同。使用扩展前先检查 `ctx.library.contains("filters") && ctx.library.filters` 或对应的 `scores` 标志。启用 `library.read` 并接管 `library` 整页时，支持筛选的宿主允许最多 192 个节点，较早版本按 128 个节点设计。
 
 ```rhai
 let page = library_query(0, 5, ctx.search, "-difficulty");
@@ -127,8 +132,9 @@ for (chart, i) in page.items {
 | `"native_library"` | 单独打开原生谱库，保留在线选曲、导入及下载。返回后可继续使用主题 |
 | `"select"` | 同时给出 `chart:key`。更新 `ctx.selected`，发送 `#{kind:"select",id:"",chart:key}`，停留在原页 |
 | `"detail"` | 同时给出 `chart:key`。进入原生谱面详情，可试听、调整模组或使用练习功能 |
-| `"play"` | 同时给出 `chart:key`。跳过详情，按当前配置直接进入原生正常游玩流程 |
+| `"play"` | 同时给出 `chart:key`。直接进入原生正常游玩流程。支持临时模组的客户端可附加 `mods` 数组 |
 | `"search"` | 打开宿主的本地谱面搜索框，确认后发送 `#{kind:"search",id:"",value:文本}`。用 `ctx.search` 查询并将页码重置为 0 |
+| `"mod_search"` | 在支持临时模组的客户端打开独立搜索框，确认后更新 `ctx.mod_search` 并发送 `kind:"mod_search"` 事件。最多 64 个字符，插件自行匹配模组。不影响 `ctx.search` |
 | `"page"` | 同时给出 `route:"shortcuts"` 等 1–32 个字符的名称。打开此插件的私有子页，回调收到 `ctx.page == "panel"` 和相应 `ctx.route` |
 | `"back"`、`"home"` | 返回上一页或退回首页。根页面不会被移除 |
 | `"settings"`、`"plugins"`、`"history"`、`"favorites"`、`"respack"`、`"replays"` | 打开对应原生页面 |
@@ -137,6 +143,105 @@ for (chart, i) in page.items {
 `ctx.route` 在普通页面和从管理页打开的 `uiPage` 面板上为空字符串。插件子页面只显示所属插件，保留宿主返回键。导航最多允许 16 层。原有 v6 首页按钮仍按原有权限工作。
 
 直接游玩只接受当前本地谱库中仍存在的谱面。宿主按真实谱面信息查找已保存模组和记录，经过原生加载、解锁、判定、计分、回放及上传条件检查。插件不能传入路径、强制跳过解锁、指定成绩或更改上传条件。加载失败时宿主显示错误，结束或退出后回到发起页面。
+
+### 临时游玩模组
+
+检查 `ctx.library.contains("mods") && ctx.library.mods` 后，主题可以在 `open:"play"` 的按钮上提供临时模组。需要与选曲直启相同的 `library.read`、`navigation`、`ui.interact` 权限。省略 `mods` 时沿用谱面配置，传空数组时清除本局谱面模组。宿主仍会合并全局判定配置。插件无法通过此接口写回原生配置。按下至松开期间如果按钮目标、谱面或模组发生变化，本次点击取消。
+
+`chart.mods` 是谱面保存的模组名称数组。`play_mods(list, action)` 返回 `#{active,unrated}`，可在主题中预览一次切换，空字符串表示只检查当前组合。`active` 为处理互斥后的名称数组，`unrated` 为真表示模组本身会让本局失去计分资格。为假时仍需遵循游戏的其他计分条件。
+
+```rhai
+let launch = #{kind:"button", id:"play", rect:[1.4,0.7,0.4,0.12],
+    text:"开始", open:"play", chart:chart.key};
+if ctx.library.contains("mods") && ctx.library.mods {
+    let selected = chart.mods;
+    if ctx.state.contains("chart") && ctx.state.chart == chart.key { selected = ctx.state.mods; }
+    for event in ctx.events {
+        if event.id == "mirror" { selected = play_mods(selected,"flip_x").active; }
+    }
+    launch.mods = selected;
+    // 返回时把 chart.key 和 selected 分别保存在 state.chart、state.mods。
+}
+```
+
+| 类型 | 名称 |
+| --- | --- |
+| 辅助与练习 | `no_fail`、`fullscreen_judge`、`no_combo_score`、`perfect_sound`、`milthm` |
+| 挑战 | `strict_judge`、`instant_death_fc`、`instant_death_ap`、`fade_in`、`fade_out` |
+| 演示与外观 | `autoplay`、`flip_x`、`nightcore`、`rainbow`、`no_shader` |
+| 音符转换 | `note_tap`、`note_drag`、`note_flick` 三选一。传入动作 `"note_behavior"` 可循环切换 |
+
+重复、冲突、未知模组及直接提交位掩码会被拒绝。轻量版沿用其原生模组页面。可运行的示例见 [PRO 的模组面板](examples/pulse/main.rhai)。
+
+## 语言、原生页面和音乐节拍
+
+`ctx.locale` 是客户端选用的语言标记，如 `zh-CN`、`zh-TW` 或 `en-US`。语言变化会刷新菜单，即使 `refresh_hz` 为 0。可检查 `ctx.contains("locale")` 兼容较早的 v7 客户端。翻译界面文案时保留事件 ID、状态字段、曲名和用户输入。
+
+启用 `ui.override` 且正在替换页面的主题，可在清单里指定 `"assets": { "ui": { "nativeBackground": "dusk" } }`，其中 `dusk` 是包内 `uiImages` 的图片名。支持 `ctx.features.native_theme` 的宿主会为 `settings` 和 `native_library` 使用这张背景、侧边设置面板和横向卡片谱库。未指定图片或图片不存在时沿用默认布局。原生控件仍由客户端绘制，插件不会收到账号、设置或在线谱库数据。
+
+有 `ui.animation` 权限的菜单可以给动画增加 `beat`。用法如下。
+
+```rhai
+let pulse=#{key:"pulse",duration:0.69,repeat:"ping_pong",easing:"in_out_sine",
+    from:[0,0,0.982,1],to:[0,0,1.018,1]};
+if ctx.contains("features") && ctx.features.contains("music_beat") && ctx.features.music_beat {
+    pulse.beat=true;
+}
+```
+
+将 `pulse` 赋给节点的 `animate`。播放时宿主根据实际音乐位置在正拍到达 `to`，随后向 `from` 衰减。暂停或静音时保持 `from`，无法确定节拍时按原有动画参数运动。减弱动态效果仍优先。无需在 Rhai 内轮询播放器。
+
+## 图集与本地时钟
+
+新版 v7 菜单允许用一个 PNG 保存多枚图标。先检查客户端能力，再对 `fit:"stretch"` 的图片设置 `region:[x,y,w,h]`。坐标从原图左上角起算，单位为原图宽高的比例，区域须在图内，宽高均至少为 1/4096。图标周围留一圈透明像素可避免缩放时采到相邻图案。图片还可以用 `text`、`fg`、`align` 和 `size` 叠加标签。
+
+```rhai
+if ctx.contains("features") && ctx.features.contains("image_region") && ctx.features.image_region {
+    nodes.push(#{kind:"image",image:"icons",fit:"stretch",rect:[0.12,0.01,0.06,0.06],
+                 region:[0.25,0,0.25,0.5],color:"#A1FFDA"});
+}
+if ctx.contains("features") && ctx.features.contains("clock") && ctx.features.clock {
+    nodes.push(#{kind:"clock",rect:[1.55,0,0.18,0.08],size:0.35,color:"#FFD1E6"});
+}
+```
+
+上例使用名为 `icons` 的四列两行图集，绘制第一行第二枚图标。时钟按 24 小时制显示设备本地时间，支持文字节点的颜色、大小、对齐和粗体设置。时钟由宿主按秒更新，`refresh_hz:0` 时仍能显示，也不会把设备时间传给插件。
+
+## 触摸滑动与圆形按钮
+
+持有 `ui.interact` 的 v7 插件可以在菜单前景的 `button` 上选择启用下列功能。旧版客户端可能拒绝未知节点字段，先检查 `ctx.features`。完整示例见 [PRO 横屏主题](examples/pulse/)。
+
+| 能力 | 按钮字段 | 作用 |
+| --- | --- | --- |
+| `button_scroll` | `scroll:"songs"` | 多个按钮可共用 1–64 字节的滚动标识，各按钮仍须使用独立的 `id` |
+| `hit_circle` | `hit_circle:true` | 在按钮内切圆中接受触摸与鼠标，圆心为矩形中心，直径取短边。外观可用圆角或图片绘制 |
+| `hover` | `hover:"#FFFFFF21"` | 桌面鼠标停留时为命中的最上层控件叠色。触屏不依赖悬停，按压反馈保持可用 |
+
+```rhai
+let row = #{kind:"button", id:"row0", rect:[0.85,0.2,1.0,0.13],
+            text:chart.name, open:"select", chart:chart.key};
+if ctx.contains("features") && ctx.features.button_scroll {
+    row.scroll = "songs";
+}
+nodes.push(row);
+```
+
+手指从带 `scroll` 的按钮开始移动，距离达到 0.045 个界面单位时取消本次点击。即使滑回原处松手也不会触发 `open`。松手时纵向位移达到阈值且大于横向位移，宿主向 `ctx.events` 发送一条 `#{kind:"scroll",id:"songs",steps:1}`。上滑或滚轮向下为 `1`，下滑或滚轮向上为 `-1`。系统取消手势不发事件。插件决定每步滚动多少条，建议保留翻页按钮。
+
+iOS 会额外提供 `ctx.safe_margins`，依次为左、上、右、下安全边距，单位与 `rect` 相同。用 `ctx.contains("safe_margins")` 判断是否可用，其他平台可为边缘控件预留空间。
+
+## 连续滚动列表
+
+可用 `ctx.contains("features") && ctx.features.contains("scroll_list") && ctx.features.scroll_list` 判断支持情况。示例见 [PRO 的选曲页](examples/pulse/main.rhai)。此功能需要 API v7、`ui.interact` 和菜单前景层。每个视图可声明一个固定行高的滚动区域。
+
+1. 将 `scroll_list` 放在 `clip:true` 的 group 上。列表参数可写成 `#{id:"songs",first:start,last:max(0,total-rows),step:height/rows}`。`first` 是可见首行的零基索引，`last` 是首行允许的最大索引，`step` 是含间隔的行高，单位与 `rect` 相同。行高支持 0.01 到 4，标识长度为 1 到 64 字节。
+2. 从 `first` 起查询可见行并多准备一行，第一行从组内 y=0 开始。给行按钮加上 `scroll:"songs"`。列表有空隙时可在裁剪组背后放同标识的透明按钮作为空白区手势入口。
+3. 宿主每帧更新裁剪和命中区域，跨行时发送 `#{kind:"scroll_to",id:"songs",index:新首行索引}`。在下一次 `on_ui` 用 `e.index` 更新首行后重新查询。保持 `refresh_hz:0` 也能跟手滚动。列表之外的普通按钮继续使用原有的 `scroll` 事件。
+4. 搜索、筛选或主动定位后，在这次回调设置 `reset:true` 可清除行内偏移与惯性。`reduced:true` 或宿主的减弱动态效果可停用惯性。按下滑动中的列表只会停下，拖动距离达到 0.014 个界面单位时取消点击。
+
+可在裁剪组外用普通 `rect` 绘制滚动指示条。将其 y 设为 `顶部 + first * 每行指示条位移`，并设置 `scroll_factor` 为每行指示条位移除以 `step`，宿主会补上行内的连续位移。系数范围为 −4 到 4。
+
+当 `ctx.features.contains("scroll_curve") && ctx.features.scroll_curve` 时，可给 `scroll_list` 增加 `curve` 字段。默认值为 0，范围为 −1 到 1，单位与 `rect` 相同。每行用一个直接子组包住图片、文字和按钮。行中心处于列表正中时横向偏移为零，接近上下边缘时按二次曲线平滑移到指定偏移。正数向右，负数向左，触摸区域和图形同步移动。PRO 使用 `curve:0.068`。
 
 ## 原生补间动画
 

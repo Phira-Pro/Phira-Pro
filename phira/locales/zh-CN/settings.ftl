@@ -1,5 +1,14 @@
 
 label = 设置
+search-settings = 搜索设置
+search-settings-empty = 没有匹配的设置
+tool-diagnostics = 问题诊断
+tool-render = 谱面渲染
+tool-workshop = 制谱工作台
+tool-hotkeys = 热键管理
+tool-open = 打开
+cover-image-size = 图片不能超过 32 MB
+cover-image-unreadable = 无法读取遮挡图片
 
 general = 通用
 audio = 音频

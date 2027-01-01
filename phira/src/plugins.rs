@@ -840,6 +840,11 @@ pub(crate) mod tests {
 
     // Build the archive from tracked examples, so a clean checkout can run tests
     // without separately downloaded/generated plugin ZIPs.
+    pub(crate) fn write_studio_packages(dir: &std::path::Path) {
+        let generator = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools/ui-editor/test.mjs");
+        assert!(std::process::Command::new("node").arg(generator).arg(dir).status().unwrap().success());
+    }
+
     pub(crate) fn write_example_package(package: &std::path::Path, example: &str, files: &[&str]) {
         use std::io::Write;
         let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

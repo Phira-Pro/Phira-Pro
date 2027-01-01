@@ -9,6 +9,7 @@ members = [
     "prpr-pbc",
     "rpen-host",
     "tools/auto-offset-cli",
+    "tools/pro-preview",
 ]
 exclude = ["vendor"]
 resolver = "2"

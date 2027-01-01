@@ -1095,7 +1095,8 @@ impl Scene for MainScene {
         let has_panel = panel.is_some();
         let route = if has_panel { self.pages.last().unwrap().plugin_route() } else { "" };
         let custom = !route.is_empty();
-        let menu = plugin_ui::begin_menu(ui, page, panel, route, tm.real_time());
+        let interactive = !transition && !self.navigator.busy() && self.navigator.page.is_none();
+        let menu = plugin_ui::begin_menu(ui, page, panel, route, tm.real_time(), interactive, s.menu_music.beat_phase());
         let alpha = if transition { 1. - s.fader.progress(s.t).abs() } else { 1. };
         if menu.active {
             ui.alpha(alpha, |ui| plugin_ui::background(ui, &self.icons));
@@ -1121,13 +1122,14 @@ impl Scene for MainScene {
         s.fader.sub = false;
 
         // 2. title
-        let hide_title = page.is_some_and(|p| plugin_ui::hidden(p.key(), "title"));
+        let themed = self.pages.last().unwrap().themed();
+        let hide_title = themed || page.is_some_and(|p| plugin_ui::hidden(p.key(), "title"));
         if transition && !menu.replace_page && !hide_title {
             let pos = self.pages.len() - 2;
             s.fader.reset();
             s.fader.render_title(ui, s.t, &self.pages[pos].label());
         }
-        if transition || (!menu.replace_page && !hide_title && !custom) {
+        if (transition && !themed) || (!menu.replace_page && !hide_title && !custom) {
             s.fader.for_sub(|f| f.render_title(ui, s.t, &self.pages.last().unwrap().label()));
         }
         if !transition && menu.active {
@@ -1153,8 +1155,15 @@ impl Scene for MainScene {
 
         // 3. back
         if self.pages.len() >= 2 {
-            let r = ui.back_rect();
-            self.btn_back.set(ui, r);
+            // A compact arrow stays inside the plugin toolbar. Keep a generous independent touch target.
+            let r = if menu.replace_page || themed {
+                self.btn_back.set(ui, Rect::new(-0.99, -ui.top, 0.12, 0.10));
+                Rect::new(-0.955, -ui.top + 0.025, 0.05, 0.05)
+            } else {
+                let r = ui.back_rect();
+                self.btn_back.set(ui, r);
+                r
+            };
             let dy = (match self.pages.len() {
                 1 => 1.,
                 2 => s.fader.for_sub(|f| f.progress(s.t)),

@@ -47,6 +47,8 @@ pub(super) struct Animation {
     #[serde(default)]
     repeat: Repeat,
     #[serde(default)]
+    beat: bool,
+    #[serde(default)]
     easing: Ease,
 }
 
@@ -60,7 +62,7 @@ impl Animation {
         Ok(())
     }
 
-    fn sample(&self, elapsed: f64, reduced: bool) -> [f32; 4] {
+    fn sample(&self, elapsed: f64, reduced: bool, phase: Option<f32>) -> [f32; 4] {
         if reduced {
             return self.to;
         }
@@ -92,6 +94,9 @@ impl Animation {
             }
             Ease::InOutSine => (1. - (t * std::f32::consts::PI).cos()) * 0.5,
         };
+        // A brief attack on each beat and a smooth release. An unknown
+        // tempo preserves the author's usual time-based animation.
+        let p = if self.beat { phase.map_or(p, |v| (1. - v).powi(3)) } else { p };
         std::array::from_fn(|i| self.from[i] + (self.to[i] - self.from[i]) * p)
     }
 }
@@ -122,6 +127,9 @@ struct Track {
 pub(super) struct Timeline {
     tracks: Vec<Track>,
     starts: HashMap<String, f64>,
+    pub list: Option<(usize, super::scroll::ListSpec)>,
+    pub scroll_y: f32,
+    pub beat_phase: Option<f32>,
 }
 
 impl Timeline {
@@ -129,7 +137,7 @@ impl Timeline {
         if let Some(a) = &anim {
             a.validate()?;
             self.starts.insert(a.key.clone(), 0.);
-        } else if !clip {
+        } else if !clip && !self.list.as_ref().is_some_and(|(track, spec)| Some(*track) == parent && spec.curve != 0.) {
             return Ok(parent);
         }
         let index = self.tracks.len();
@@ -168,8 +176,16 @@ impl Timeline {
             let (before, rest) = self.tracks.split_at_mut(i);
             let t = &mut rest[0];
             let mut current = t.parent.map_or(root, |p| before[p].value);
+            if let Some((track, spec)) = &self.list {
+                if t.parent == Some(*track) && spec.curve != 0. {
+                    // All descendants inherit one row transform, including the transparent hit button.
+                    let viewport = before[*track].bounds;
+                    let dy = t.bounds.center().y - viewport.center().y - self.scroll_y;
+                    current.shift.x += super::scroll::row_shift(spec.curve, dy, viewport.h) * current.scale;
+                }
+            }
             if let Some(a) = &t.anim {
-                let [dx, dy, scale, alpha] = a.sample(now - self.starts[&a.key], screen.reduced_motion);
+                let [dx, dy, scale, alpha] = a.sample(now - self.starts[&a.key], screen.reduced_motion, self.beat_phase);
                 let scale = scale.min(8. / current.scale);
                 current.shift += (vec2(dx, dy) + t.bounds.center() * (1. - scale)) * current.scale;
                 current.scale *= scale;
@@ -177,6 +193,10 @@ impl Timeline {
             }
             if t.clip {
                 current.clip = intersect(current.clip, current.apply(t.bounds));
+            }
+            if self.list.as_ref().is_some_and(|(track, _)| *track == i) {
+                // Translate the contents, keeping the viewport and its hit mask fixed.
+                current.shift.y -= self.scroll_y * current.scale;
             }
             t.value = current;
         }
@@ -188,6 +208,23 @@ impl Timeline {
                 e.node.alpha = e.opacity * tr.alpha;
                 e.scale = tr.scale;
             }
+            if e.node.scroll_factor != 0. {
+                // A scrollbar outside the viewport tracks the same sub-row movement.
+                if e.track.is_none() {
+                    e.rect = e.base;
+                }
+                e.rect.y += e.node.scroll_factor * self.scroll_y * e.scale;
+            }
         }
     }
+}
+
+#[test]
+fn beat_tracks_follow_position_even_when_the_script_is_idle() {
+    let a: Animation = serde_json::from_str(r#"{"key":"hit","duration":1,"beat":true,"to":[0,0,2,1]}"#).unwrap();
+    assert_eq!(a.sample(0., false, Some(0.))[2], 2.);
+    assert_eq!(a.sample(0., false, Some(0.5))[2], 1.125);
+    assert_eq!(a.sample(0., false, Some(1.))[2], 1.);
+    assert_eq!(a.sample(0., false, None)[2], 1.);
+    assert_eq!(a.sample(0., true, Some(0.9))[2], 2.);
 }

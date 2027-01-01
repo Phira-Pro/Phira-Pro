@@ -1,5 +1,16 @@
 
 info-fail = 加载谱面信息失败
+search-mods = 搜索模组
+nav-load-failed = 无法启动这份谱面
+nav-limit = 页面层级已达上限，请先返回
+nav-search-closed = 搜索面板已关闭
+nav-chart-changed = 谱面已变更，请重新选择
+nav-embedded = 内置谱面标识无效
+nav-invalid-path = 谱面路径无效
+nav-not-found = 本地谱面已不存在
+nav-invalid-id = 谱面 ID 无效
+nav-unavailable = 当前页面不支持该操作
+search-charts = 搜索本地谱面
 invalid-chart = 无效的谱面
 
 importing = 导入中

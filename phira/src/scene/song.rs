@@ -1117,12 +1117,12 @@ impl SongScene {
 
     /// Direct menu launch uses the same chart mods, normal play, unlock, upload,
     /// replay and local record pipeline as the native detail page.
-    pub(crate) fn launch_from_library(chart: &crate::data::LocalChart) -> Result<LocalSceneTask> {
+    pub(crate) fn launch_from_library(chart: &crate::data::LocalChart, mods: Option<Mods>) -> Result<LocalSceneTask> {
         let path = &chart.local_path;
         let id = path.strip_prefix("download/").and_then(|id| id.parse().ok()).or(chart.info.id);
         let record = chart.record.clone().or_else(|| get_data().local_records.get(path).cloned().flatten());
         crate::replay::set_next_chart_meta(None, chart.info.chart_updated.map(|it| it.timestamp_millis()));
-        Self::global_launch(id, path, chart.mods, GameMode::Normal, None, record, Self::needs_unlock(path))
+        Self::global_launch(id, path, mods.unwrap_or(chart.mods), GameMode::Normal, None, record, Self::needs_unlock(path))
     }
 
     #[must_use = "futures do nothing unless you `.await` or poll them"]

@@ -1,0 +1,15 @@
+[package]
+name = "pro-preview"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+base64.workspace = true
+chrono.workspace = true
+image = { workspace = true, features = ["jpeg", "png"] }
+macroquad.workspace = true
+rhai = { version = "=1.26.1", features = ["serde", "sync"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true

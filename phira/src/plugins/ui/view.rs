@@ -5,7 +5,7 @@ use super::{
 };
 use crate::hud::Cap;
 use anyhow::{ensure, Context, Result};
-use macroquad::prelude::{Color, Rect, WHITE};
+use macroquad::prelude::{vec2, Color, Rect, WHITE};
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,6 +29,7 @@ pub(crate) enum Destination {
     Detail,
     Play,
     Search,
+    ModSearch,
     NativeLibrary,
     Profile,
 }
@@ -59,6 +60,7 @@ pub(crate) struct Navigation {
     pub owner: String,
     pub chart: String,
     pub route: String,
+    pub mods: Option<prpr::config::Mods>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -69,6 +71,7 @@ pub(super) enum Kind {
     Circle,
     Line,
     Text,
+    Clock,
     Image,
     Progress,
     Button,
@@ -174,14 +177,25 @@ pub(super) struct Node {
     pub checked: bool,
     #[serde(default)]
     pub disabled: bool,
+    #[serde(default)]
+    pub hit_circle: bool,
+    pub hover: Option<Paint>,
+    #[serde(default)]
+    pub scroll: String,
+    scroll_list: Option<super::scroll::ListSpec>,
+    #[serde(default)]
+    pub scroll_factor: f32,
     pub open: Option<Destination>,
     #[serde(default)]
     pub chart: String,
+    #[serde(default, deserialize_with = "super::mods::deserialize")]
+    pub mods: Option<prpr::config::Mods>,
     #[serde(default)]
     pub route: String,
     animate: Option<Animation>,
     #[serde(default)]
     pub image: String,
+    pub region: Option<[f32; 4]>,
     #[serde(default)]
     pub fit: Fit,
     #[serde(default)]
@@ -272,6 +286,7 @@ struct Output {
 
 pub(super) struct Element {
     pub node: Node,
+    pub hovered: bool,
     pub rect: Rect,
     pub clip: Rect,
     pub track: Option<usize>,
@@ -282,7 +297,13 @@ pub(super) struct Element {
 
 impl Element {
     pub fn hit(&self, position: macroquad::prelude::Vec2) -> bool {
-        self.node.kind.interactive() && !self.node.disabled && self.node.alpha > 0. && self.rect.contains(position) && self.clip.contains(position)
+        let r = self.rect;
+        self.node.kind.interactive()
+            && !self.node.disabled
+            && self.node.alpha > 0.
+            && r.contains(position)
+            && self.clip.contains(position)
+            && (!self.node.hit_circle || position.distance_squared(vec2(r.x + r.w * 0.5, r.y + r.h * 0.5)) <= (r.w.min(r.h) * 0.5).powi(2))
     }
 }
 
@@ -300,6 +321,8 @@ pub(super) struct View {
 
 #[derive(Default)]
 pub(super) struct Permissions {
+    pub menu_widgets: bool,
+    pub button_effects: bool,
     pub interact: bool,
     pub layout: bool,
     pub game: bool,
@@ -313,6 +336,8 @@ impl Permissions {
     pub fn new(m: &super::super::Manifest) -> Self {
         let has = |name: &str| m.permissions.iter().any(|p| p == name);
         Self {
+            menu_widgets: m.api >= 7,
+            button_effects: m.api >= 7 && has("ui.interact"),
             interact: has("ui.interact"),
             layout: has("ui.layout"),
             game: has("ui.game"),
@@ -332,6 +357,7 @@ struct Builder<'a> {
     permissions: &'a Permissions,
     timeline: &'a mut Timeline,
     ids: BTreeSet<String>,
+    max_nodes: usize,
     count: usize,
     chars: usize,
 }
@@ -350,9 +376,15 @@ impl Builder<'_> {
         ensure!(depth <= 6, "最多嵌套 6 层 group");
         for item in items {
             self.count += 1;
-            ensure!(self.count <= 128, "界面节点超过 128 个");
+            ensure!(self.count <= self.max_nodes, "界面节点超过 {} 个", self.max_nodes);
             let mut node: Node = serde_json::from_value(item).with_context(|| format!("节点 #{}", self.count))?;
             let kind = node.kind;
+            if node.scroll_factor != 0. {
+                ensure!(
+                    self.can_interact && self.permissions.button_effects && kind == Kind::Rect && node.scroll_factor.abs() <= 4.,
+                    "scroll_factor 仅支持 v7 菜单前景的矩形，范围为 -4 到 4"
+                );
+            }
             check_rect(node.rect, node.anchor, kind == Kind::Line)?;
             ensure!((0. ..=1.).contains(&node.alpha) && (0. ..=1.).contains(&node.value), "alpha 和 value 应在 0–1 之间");
             ensure!((0.1..=2.).contains(&node.size) && node.align.iter().all(|v| (0. ..=1.).contains(v)), "文字 size 或 align 无效");
@@ -364,15 +396,20 @@ impl Builder<'_> {
                 ensure!(self.can_interact, "交互节点仅限菜单前景，且需要 ui.interact");
                 ensure!(!node.id.trim().is_empty() && node.id.len() <= 64 && self.ids.insert(node.id.clone()), "交互 id 为空、过长或重复");
             }
+            if node.hit_circle || node.hover.is_some() || !node.scroll.is_empty() {
+                ensure!(kind == Kind::Button && self.permissions.button_effects, "按钮扩展需要 API v7 的交互按钮");
+                ensure!(node.scroll.is_empty() || (!node.scroll.trim().is_empty() && node.scroll.len() <= 64), "scroll 标识需要 1–64 字节");
+            }
             if let Some(dest) = node.open {
                 ensure!(kind == Kind::Button && ((self.home && dest.legacy()) || self.permissions.navigation), "open 需要按钮和 navigation 权限");
                 ensure!(
                     self.home || !matches!(dest, Destination::Event | Destination::Message | Destination::Profile),
                     "活动、消息与个人资料仅能从首页打开"
                 );
-                if dest.chart() || dest == Destination::Search {
+                if dest.chart() || matches!(dest, Destination::Search | Destination::ModSearch) {
                     ensure!(self.permissions.library, "谱库操作需要 library.read");
                 }
+                ensure!(dest != Destination::ModSearch || super::mods::SUPPORTED, "此客户端使用原生模组页");
                 if dest.chart() {
                     ensure!(library::known(&node.chart), "请使用当前谱库返回的 chart 标识");
                 }
@@ -384,16 +421,44 @@ impl Builder<'_> {
                 }
             }
             ensure!(node.chart.is_empty() || node.open.is_some_and(Destination::chart), "chart 仅用于选曲或游玩");
+            ensure!(node.mods.is_none() || node.open == Some(Destination::Play), "mods 仅用于直接游玩");
             ensure!(node.route.is_empty() || node.open == Some(Destination::Page), "route 仅用于 page");
             ensure!(node.animate.is_none() || self.permissions.animation, "animate 需要 ui.animation");
+            if kind == Kind::Clock {
+                ensure!(self.permissions.menu_widgets && self.menu, "clock 只支持 v7 菜单");
+            }
+            if let Some([x, y, w, h]) = node.region {
+                ensure!(
+                    self.permissions.menu_widgets && self.menu && kind == Kind::Image && matches!(node.fit, Fit::Stretch),
+                    "region 需要 v7 菜单图片和 stretch 缩放"
+                );
+                ensure!(
+                    x >= 0. && y >= 0. && w >= 1. / 4096. && h >= 1. / 4096. && x + w <= 1.000001 && y + h <= 1.000001,
+                    "region 超出图片范围或区域过小"
+                );
+            }
             if kind == Kind::Image {
-                let cover = self.menu && self.permissions.library && node.image.strip_prefix("cover:").is_some_and(library::known);
+                let cover = self.menu
+                    && self.permissions.library
+                    && node
+                        .image
+                        .strip_prefix("cover:")
+                        .or_else(|| node.image.strip_prefix("backdrop:"))
+                        .is_some_and(library::known);
                 ensure!(cover || assets::known(&node.image, self.menu, self.images), "无效图片名称：{}", node.image);
             }
             let rect = place(parent, node.rect, node.anchor);
             node.alpha *= alpha;
-            let animated = ancestor.is_some() || node.animate.is_some();
+            let animated = ancestor.is_some() || node.animate.is_some() || node.scroll_list.is_some();
             let track = self.timeline.push(ancestor, rect, node.clip, node.animate.take())?;
+            if let Some(spec) = node.scroll_list.take() {
+                ensure!(
+                    self.can_interact && self.permissions.button_effects && kind == Kind::Group && node.clip,
+                    "scroll_list 需要 v7 菜单前景、ui.interact 和 clip 分组"
+                );
+                ensure!(spec.valid() && self.timeline.list.is_none(), "scroll_list 参数无效或重复");
+                self.timeline.list = Some((track.expect("clipped group has a track"), spec));
+            }
             if kind == Kind::Group {
                 let clip = if node.clip && !animated { intersect(clip, rect) } else { clip };
                 self.append(dst, node.children, rect, clip, node.alpha, depth + 1, track)?;
@@ -401,6 +466,7 @@ impl Builder<'_> {
                 ensure!(node.children.is_empty() && !node.clip, "children / clip 仅用于 group");
                 if node.alpha > 0. && clip.w > 0. && clip.h > 0. && (animated || kind == Kind::Line || rect.overlaps(&clip)) {
                     dst.push(Element {
+                        hovered: false,
                         opacity: node.alpha,
                         base: rect,
                         track,
@@ -478,6 +544,11 @@ impl View {
             permissions,
             timeline: &mut view.timeline,
             ids: BTreeSet::new(),
+            max_nodes: if page == "library" && out.replace_page && permissions.library {
+                192
+            } else {
+                128
+            },
             count: 0,
             chars: 0,
         };

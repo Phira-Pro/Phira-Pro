@@ -21,14 +21,14 @@ fn fill(ui: &mut Ui, r: Rect, radius: f32, paint: impl IntoShading) {
     }
 }
 
-fn label(ui: &mut Ui, r: Rect, node: &Node, color: Color, scale: f32) {
-    if node.text.is_empty() {
+fn label(ui: &mut Ui, r: Rect, node: &Node, text: &str, color: Color, scale: f32) {
+    if text.is_empty() {
         return;
     }
     let [x, y] = node.align;
     ui.scissor(r, |ui| {
         let mut text = ui
-            .text(node.text.as_str())
+            .text(text)
             .pos(r.x + r.w * x, r.y + r.h * y)
             .anchor(x, y)
             .no_baseline()
@@ -56,7 +56,8 @@ fn draw_element(ui: &mut Ui, e: &Element, images: &mut Images, icons: Option<&Ic
     let stroke = n.stroke * e.scale;
     match n.kind {
         Kind::Group => return,
-        Kind::Text => label(ui, r, n, bg, e.scale),
+        Kind::Text => label(ui, r, n, &n.text, bg, e.scale),
+        Kind::Clock => super::clock::display(|time| label(ui, r, n, time, bg, e.scale)),
         Kind::Rect | Kind::Button | Kind::Drag => {
             if let Some(end) = n.end_color {
                 let to = if n.vertical { (r.x, r.bottom()) } else { (r.right(), r.y) };
@@ -64,10 +65,21 @@ fn draw_element(ui: &mut Ui, e: &Element, images: &mut Images, icons: Option<&Ic
             } else {
                 fill(ui, r, radius, bg);
             }
-            if pressed {
-                fill(ui, r, radius, Color { a: 0.15, ..WHITE });
+            let highlight = if pressed {
+                Some(Color { a: 0.15, ..WHITE })
+            } else if e.hovered {
+                n.hover.map(|it| it.0)
+            } else {
+                None
+            };
+            if let Some(color) = highlight {
+                if n.hit_circle {
+                    ui.fill_circle(center.x, center.y, r.w.min(r.h) * 0.5, color);
+                } else {
+                    fill(ui, r, radius, color);
+                }
             }
-            label(ui, r, n, fg, e.scale);
+            label(ui, r, n, &n.text, fg, e.scale);
         }
         Kind::Line => {
             let a = vec2(r.x, r.y);
@@ -106,8 +118,15 @@ fn draw_element(ui: &mut Ui, e: &Element, images: &mut Images, icons: Option<&Ic
                 } else {
                     ScaleType::Fit
                 };
-                fill(ui, dst, radius, (texture, dst, mode, bg));
+                // Project the atlas onto a larger rectangle while drawing only the requested cell.
+                let sample = if let Some([x, y, w, h]) = n.region {
+                    Rect::new(dst.x - dst.w * x / w, dst.y - dst.h * y / h, dst.w / w, dst.h / h)
+                } else {
+                    dst
+                };
+                fill(ui, dst, radius, (texture, sample, mode, bg));
             }
+            label(ui, r, n, &n.text, fg, e.scale);
         }
         Kind::Progress | Kind::Slider => {
             let thumb = if n.kind == Kind::Slider { r.h.min(r.w) * 0.45 } else { 0. };

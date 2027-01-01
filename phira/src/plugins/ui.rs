@@ -2,9 +2,12 @@
 //! hit testing and navigation. Never borrow the runtime across a page callback.
 mod animation;
 mod assets;
+mod clock;
 mod draw;
 mod input;
 pub(crate) mod library;
+mod mods;
+mod scroll;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -77,6 +80,7 @@ impl Screen {
 pub(super) struct Session {
     permissions: Permissions,
     screen: Option<Screen>,
+    locale_generation: u8,
     last_tick: f64,
     state: Value,
     input: input::Input,
@@ -86,6 +90,7 @@ pub(super) struct Session {
     revision: u64,
     selected: String,
     search: String,
+    mod_search: String,
 }
 
 impl Session {
@@ -96,6 +101,7 @@ impl Session {
         Some(Box::new(Self {
             permissions: Permissions::new(&p.manifest),
             screen: None,
+            locale_generation: 0,
             last_tick: 0.,
             state: p
                 .settings
@@ -109,6 +115,7 @@ impl Session {
             route: String::new(),
             selected: String::new(),
             search: String::new(),
+            mod_search: String::new(),
             revision: 0,
         }))
     }
@@ -127,10 +134,16 @@ impl Session {
         }
         let catalogue = screen.menu() && self.permissions.library;
         let (revision, count) = if catalogue { library::info() } else { (0, 0) };
+        let generation = prpr_l10n::GENERATION.load(Ordering::Relaxed);
         let first = self.screen != Some(screen) || self.route != route;
+        let language_changed = self.locale_generation != generation;
+        self.locale_generation = generation;
         if first {
             self.leave();
-        } else if self.revision == revision {
+        } else if let Some(event) = self.input.list.tick(time) {
+            // Apply a scroll request before any filter or selection changes in this frame.
+            self.input.events.insert(0, event);
+        } else if !language_changed && self.revision == revision {
             let hz = self.view.refresh_hz;
             let elapsed = time - self.last_tick;
             if self.input.events.is_empty() && elapsed >= 0. && (hz == 0 || elapsed < 1. / hz as f64) {
@@ -149,14 +162,30 @@ impl Session {
         });
         if r.plugin.manifest.api >= 7 {
             ctx["route"] = json!(route);
+            ctx["locale"] = json!(prpr_l10n::locale_order()
+                .first()
+                .map(|&i| prpr_l10n::LANG_IDENTS[i].to_string())
+                .unwrap_or_else(|| prpr_l10n::FALLBACK_LANG.to_string()));
+            if screen.menu() {
+                let interactive = self.permissions.button_effects;
+                ctx["features"] = json!({
+                    "button_scroll":interactive, "scroll_list":interactive, "scroll_curve":interactive,
+                    "hit_circle":interactive, "hover":interactive, "image_region":true, "clock":true, "music_beat":true, "native_theme":true
+                });
+                #[cfg(target_os = "ios")]
+                {
+                    ctx["safe_margins"] = json!(prpr::frame_pacing::safe_margins());
+                }
+            }
         }
         if catalogue {
             if !self.selected.is_empty() && !library::known(&self.selected) {
                 self.selected.clear();
             }
-            ctx["library"] = json!({"count":count,"revision":revision});
+            ctx["library"] = json!({"count":count,"revision":revision,"filters":true,"scores":true,"mods":mods::SUPPORTED});
             ctx["selected"] = json!(self.selected);
             ctx["search"] = json!(self.search);
+            ctx["mod_search"] = json!(self.mod_search);
         }
         if let Some(Overlay::Game {
             time,
@@ -172,6 +201,9 @@ impl Session {
         let value = (if catalogue { library::scoped(callback) } else { callback() }).with_context(|| r.error.clone().unwrap_or_default())?;
         let (mut view, state) = View::parse(value, screen, &self.permissions, &r.plugin.manifest.assets["uiImages"])?;
         view.timeline.enter(&self.view.timeline, time);
+        self.input
+            .list
+            .bind(view.timeline.list.as_ref().map(|(_, spec)| spec), screen.reduced_motion);
         if let Some(state) = state {
             self.state = state;
         }
@@ -195,10 +227,10 @@ fn prepare(screen: Option<Screen>, time: f64, game: Option<Overlay>) -> Menu {
 }
 
 fn prepare_for(screen: Option<Screen>, time: f64, game: Option<Overlay>, panel: Option<&str>) -> Menu {
-    prepare_route(screen, time, game, panel, "")
+    prepare_route(screen, time, game, panel, "", None)
 }
 
-fn prepare_route(screen: Option<Screen>, time: f64, game: Option<Overlay>, panel: Option<&str>, route: &str) -> Menu {
+fn prepare_route(screen: Option<Screen>, time: f64, game: Option<Overlay>, panel: Option<&str>, route: &str, phase: Option<f32>) -> Menu {
     let mut status = Menu::default();
     RUNTIME.with(|list| {
         for r in list.borrow_mut().iter_mut() {
@@ -210,6 +242,8 @@ fn prepare_route(screen: Option<Screen>, time: f64, game: Option<Overlay>, panel
                     session.leave();
                 }
                 let view = &mut session.view;
+                view.timeline.beat_phase = phase;
+                view.timeline.scroll_y = session.input.list.offset();
                 view.timeline.sample(time, screen, &mut view.behind, &mut view.nodes);
                 status.replace_page |= view.replace_page;
                 status.active |= view.replace_page
@@ -231,7 +265,7 @@ pub(crate) fn reset() {
     prepare(None, 0., None);
 }
 
-pub(crate) fn begin_menu(ui: &Ui, page: Option<PageId>, panel: Option<&str>, route: &str, time: f64) -> Menu {
+pub(crate) fn begin_menu(ui: &Ui, page: Option<PageId>, panel: Option<&str>, route: &str, time: f64, interactive: bool, phase: Option<f32>) -> Menu {
     let screen = if panel.is_some() {
         Some(Screen::new(ui, "panel"))
     } else {
@@ -247,7 +281,37 @@ pub(crate) fn begin_menu(ui: &Ui, page: Option<PageId>, panel: Option<&str>, rou
     {
         library::sync(&crate::get_data().charts);
     }
-    prepare_route(screen, time, None, panel, route)
+    let menu = prepare_route(screen, time, None, panel, route, phase);
+    if menu.active && !cfg!(any(target_os = "android", target_os = "ios", target_env = "ohos")) {
+        use macroquad::prelude::{mouse_position, screen_height, vec2};
+        let (x, y, w, h) = ui.viewport;
+        let pointer = (interactive && prpr::scene::DIALOG.with(|v| v.borrow().is_none()) && prpr::scene::FULL_LOADING.with(|v| v.borrow().is_none()))
+            .then(|| {
+                let (mx, my) = mouse_position();
+                vec2((mx - x as f32) * 2. / w as f32 - 1., ((my - screen_height() + (y + h) as f32) * 2. - h as f32) / w as f32)
+            });
+        menu_pointer(pointer, || prpr::judge::take_wheel().1);
+    }
+    menu
+}
+
+fn menu_pointer(mut pointer: Option<macroquad::prelude::Vec2>, mut wheel: impl FnMut() -> f32) {
+    RUNTIME.with(|list| {
+        for r in list.borrow_mut().iter_mut().rev().filter(|r| r.error.is_none()) {
+            let Some(s) = r.ui.as_deref_mut().filter(|s| s.screen.is_some_and(Screen::menu)) else {
+                continue;
+            };
+            for e in s.view.nodes.iter_mut().rev() {
+                e.hovered = pointer.is_some_and(|pos| e.hit(pos));
+                if e.hovered {
+                    pointer = None;
+                    if !e.node.scroll.is_empty() {
+                        s.input.wheel(&e.node.scroll, wheel());
+                    }
+                }
+            }
+        }
+    });
 }
 
 pub(crate) fn hidden(page: &str, name: &str) -> bool {
@@ -263,6 +327,21 @@ pub(crate) fn replaced(page: &str) -> bool {
         list.borrow()
             .iter()
             .any(|r| active(r, page) && r.ui.as_ref().is_some_and(|s| s.view.replace_page))
+    })
+}
+
+/// Only a currently replacing UI can opt into the host-rendered drawer and
+/// chart browser. No settings values or online results pass through Rhai.
+pub(crate) fn native_background() -> Option<prpr::ext::SafeTexture> {
+    RUNTIME.with(|list| {
+        list.borrow_mut().iter_mut().rev().find_map(|r| {
+            let s = r.ui.as_mut()?;
+            if r.error.is_some() || r.plugin.manifest.api < 7 || !s.permissions.override_ui || !s.view.replace_page {
+                return None;
+            }
+            let key = r.plugin.manifest.assets.get("ui")?.get("nativeBackground")?.as_str()?;
+            s.images.owned_texture(key)
+        })
     })
 }
 
@@ -332,18 +411,23 @@ pub(crate) fn touch_panel(touch: &Touch) -> Response {
     touch_page("panel", touch)
 }
 
-pub(crate) fn search(owner: &str, text: Option<&str>) -> Option<String> {
+pub(crate) fn search(owner: &str, target: Destination, text: Option<&str>) -> Option<String> {
     RUNTIME.with(|list| {
         let mut list = list.borrow_mut();
         let r = list.iter_mut().find(|r| r.plugin.manifest.id == owner && r.error.is_none())?;
         let s =
             r.ui.as_deref_mut()
                 .filter(|s| s.permissions.library && s.permissions.navigation && s.screen.is_some_and(Screen::menu))?;
+        let (query, kind) = match target {
+            Destination::Search => (&mut s.search, "search"),
+            Destination::ModSearch if mods::SUPPORTED => (&mut s.mod_search, "mod_search"),
+            _ => return None,
+        };
         if let Some(text) = text {
-            s.search = text.trim().chars().take(64).collect();
-            s.input.push(json!({"kind":"search","id":"","value":s.search}));
+            *query = text.trim().chars().take(64).collect();
+            s.input.push(json!({"kind":kind,"id":"","value":query}));
         }
-        Some(s.search.clone())
+        Some(query.clone())
     })
 }
 
@@ -368,6 +452,7 @@ fn touch_page(page: &str, touch: &Touch) -> Response {
                         target,
                         chart: String::new(),
                         route: String::new(),
+                        mods: None,
                     })
                 }
                 Response::Navigate(mut action) => {

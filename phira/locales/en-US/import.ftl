@@ -1,5 +1,16 @@
 
 info-fail = Failed to load info.
+search-mods = Search mods
+nav-load-failed = Could not start this chart.
+nav-limit = Too many open pages. Go back and try again.
+nav-search-closed = The search panel is closed.
+nav-chart-changed = The chart has changed. Select it again.
+nav-embedded = Invalid built-in chart ID.
+nav-invalid-path = Invalid chart path.
+nav-not-found = This chart is no longer available locally.
+nav-invalid-id = Invalid chart ID.
+nav-unavailable = This action is unavailable on the current page.
+search-charts = Search local charts
 invalid-chart = Invalid chart.
 
 importing = Importing...

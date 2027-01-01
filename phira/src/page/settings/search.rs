@@ -74,6 +74,18 @@ impl Search {
         }
         (false, None)
     }
+    pub fn drawer_bar(&mut self, ui: &mut Ui, rect: Rect) {
+        crate::page::themed::search(
+            ui,
+            &mut self.bar,
+            &mut self.clear,
+            rect,
+            &self.query,
+            &tl!("search-settings"),
+            &self.search_icon,
+            &self.close_icon,
+        );
+    }
     pub fn bar(&mut self, ui: &mut Ui, right: f32, t: f32) {
         let r = crate::page::search_bar::rect(right, -ui.top + 0.04, crate::page::search_bar::HEIGHT, !self.active());
         crate::page::search_bar::render(ui, &mut self.bar, &mut self.clear, r, t, &self.query, &self.search_icon, &self.close_icon);
@@ -105,7 +117,7 @@ impl Search {
                 .draw();
         }
         if self.results.is_empty() {
-            ui.text("没有匹配的设置").pos(0.04, 0.04).size(0.45).draw();
+            ui.text(tl!("search-settings-empty")).pos(0.04, 0.04).size(0.45).draw();
         }
         (r.w, (self.results.len() as f32 * 0.12).max(0.15))
     }
@@ -122,11 +134,8 @@ pub fn catalog() -> Vec<(usize, String)> {
         })
         .map(|(tab, key)| (*tab, tl!(*key).into_owned()))
         .collect();
-    entries.extend([
-        (0, crate::license::management_label().into()),
-        (4, "问题诊断".into()),
-        (4, "热键管理".into()),
-    ]);
+    entries.push((0, crate::license::management_label().into()));
+    entries.extend(DEBUG_TOOLS.iter().map(|key| (4, tl!(*key).into_owned())));
     entries
 }
 

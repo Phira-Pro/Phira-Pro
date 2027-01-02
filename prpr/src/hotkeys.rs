@@ -30,6 +30,18 @@ impl Bindings {
 mod tests {
     use super::*;
     #[test]
+    fn captured_key_ids_map_back_to_labels() {
+        for key in KEYS {
+            assert_eq!(key_from_id(*key as u64), Some(*key));
+            assert!(!key_label(*key).is_empty());
+        }
+        assert_eq!(key_from_id(KeyCode::Unknown as u64), Some(KeyCode::Unknown));
+        assert_eq!(key_from_id(u64::MAX), None);
+        assert_eq!(key_label(KeyCode::A), "A");
+        assert_eq!(key_label(KeyCode::LeftShift), "Shift");
+    }
+
+    #[test]
     fn defaults_overrides_deletion_and_restore() {
         assert!(KEYS.len() > 100);
         let mut b = Bindings::default();
@@ -173,3 +185,27 @@ pub const KEYS: &[KeyCode] = &[
     KeyCode::Menu,
 ];
 pub fn pressed_keys() -> Vec<KeyCode> { KEYS.iter().copied().filter(|key| is_key_pressed(*key)).collect() }
+
+/// Recover a key from the raw numeric id stored by input capture.
+pub fn key_from_id(id: u64) -> Option<KeyCode> {
+    if id == KeyCode::Unknown as u64 {
+        return Some(KeyCode::Unknown);
+    }
+    KEYS.iter().copied().find(|key| *key as u64 == id)
+}
+
+/// Short, consistent labels shared by the binding editor and replay overlay.
+pub fn key_label(key: KeyCode) -> String {
+    use KeyCode::*;
+    match key {
+        KpDivide => "÷".into(), KpMultiply => "×".into(), KpSubtract => "−".into(), KpAdd => "+".into(), KpDecimal => ".".into(), KpEnter => "Enter".into(), NumLock => "Num".into(),
+        Escape => "Esc".into(), Backspace => "Back".into(), CapsLock => "Caps".into(),
+        LeftShift | RightShift => "Shift".into(), LeftControl | RightControl => "Ctrl".into(),
+        LeftAlt | RightAlt => "Alt".into(), LeftSuper | RightSuper => "Super".into(),
+        Left => "←".into(), Right => "→".into(), Up => "↑".into(), Down => "↓".into(),
+        PageUp => "PgUp".into(), PageDown => "PgDn".into(), PrintScreen => "PrtSc".into(), ScrollLock => "ScrLk".into(),
+        GraveAccent => "`".into(), Minus => "-".into(), Equal => "=".into(), LeftBracket => "[".into(), RightBracket => "]".into(), Backslash => "\\".into(),
+        Semicolon => ";".into(), Apostrophe => "'".into(), Comma => ",".into(), Period => ".".into(), Slash => "/".into(),
+        _ => format!("{key:?}").trim_start_matches("Key").trim_start_matches("Kp").to_string(),
+    }
+}

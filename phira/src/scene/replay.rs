@@ -20,6 +20,7 @@ use prpr::{
 };
 use std::{collections::HashMap, path::PathBuf};
 
+mod keyboard;
 mod playback;
 pub(crate) use playback::VideoReplay;
 use playback::Playback;
@@ -147,7 +148,9 @@ impl ReplayScene {
         let mut render_clock = TimeManager::manual(Box::new(move || real));
         render_clock.seek_to(self.current);
         self.game_scene.render(&mut render_clock, ui)?;
-        if self.fingers {
+        let use_keyboard = self.game_scene.res.config.use_keyboard;
+        let keys = if use_keyboard { self.playback.visible_keys().to_vec() } else { Vec::new() };
+        if self.fingers || keyboard::enabled(use_keyboard, &keys) {
             let fitted = self.game_scene.res.camera.viewport.unwrap_or(ui.viewport);
             let mut touch_ui = Ui::new(ui.text_painter, Some(fitted));
             set_camera(&Camera2D {
@@ -155,17 +158,20 @@ impl ReplayScene {
                 ..touch_ui.camera()
             });
             let c = &self.game_scene.res.config;
-            for (id, pos, fade) in self.visible_touches() {
-                let alpha = c.touch_point_alpha * fade;
-                touch_ui.fill_circle(pos.x, pos.y, c.touch_point_size, Color { a: alpha, ..BLUE });
-                touch_ui
-                    .text(format!("F{id}"))
-                    .pos(pos.x, pos.y - c.touch_point_size)
-                    .anchor(0.5, 1.)
-                    .size(0.28)
-                    .color(semi_white(alpha))
-                    .draw();
+            if self.fingers {
+                for (id, pos, fade) in self.visible_touches() {
+                    let alpha = c.touch_point_alpha * fade;
+                    touch_ui.fill_circle(pos.x, pos.y, c.touch_point_size, Color { a: alpha, ..BLUE });
+                    touch_ui
+                        .text(format!("F{id}"))
+                        .pos(pos.x, pos.y - c.touch_point_size)
+                        .anchor(0.5, 1.)
+                        .size(0.28)
+                        .color(semi_white(alpha))
+                        .draw();
+                }
             }
+            keyboard::draw(&mut touch_ui, &keys, use_keyboard);
         }
         Ok(())
     }
@@ -324,6 +330,7 @@ impl ReplayScene {
         self.playback.block_frame_idx = 0;
         self.playback.current_touches.clear();
         self.playback.finishing_holds.clear();
+        self.playback.reset_keys();
         if let Some(checkpoint) = self.checkpoints.iter().rev().find(|c| c.t <= t) {
             self.game_scene.judge.restore_replay_snapshot(&checkpoint.judge);
             for (line, states) in self.game_scene.chart.lines.iter_mut().zip(&checkpoint.notes) {
@@ -689,25 +696,30 @@ impl Scene for ReplayScene {
             self.game_scene.set_replay_frame_delta(self.particle_delta);
             self.particle_delta = 0.;
             self.game_scene.render(tm, &mut chart_ui)?;
-            if self.fingers {
+            let use_keyboard = self.game_scene.res.config.use_keyboard;
+            let keys = if use_keyboard { self.playback.visible_keys().to_vec() } else { Vec::new() };
+            if self.fingers || keyboard::enabled(use_keyboard, &keys) {
                 let fitted = self.game_scene.res.camera.viewport.unwrap_or(chart_vp);
                 let mut touch_ui = Ui::new(chart_ui.text_painter, Some(fitted));
                 set_camera(&touch_ui.camera());
                 let config = &self.game_scene.res.config;
-                for (id, pos, fade) in self.visible_touches() {
-                    let alpha = config.touch_point_alpha * fade;
-                    touch_ui.fill_circle(pos.x, pos.y, config.touch_point_size, Color { a: alpha, ..BLUE });
-                    if self.finger_ids {
-                        touch_ui
-                            .text(format!("F{}", id))
-                            .pos(pos.x, pos.y - config.touch_point_size - 0.008)
-                            .anchor(0.5, 1.)
-                            .no_baseline()
-                            .size(0.32 * vp.2 as f32 / fitted.2 as f32)
-                            .color(semi_white(alpha))
-                            .draw();
+                if self.fingers {
+                    for (id, pos, fade) in self.visible_touches() {
+                        let alpha = config.touch_point_alpha * fade;
+                        touch_ui.fill_circle(pos.x, pos.y, config.touch_point_size, Color { a: alpha, ..BLUE });
+                        if self.finger_ids {
+                            touch_ui
+                                .text(format!("F{}", id))
+                                .pos(pos.x, pos.y - config.touch_point_size - 0.008)
+                                .anchor(0.5, 1.)
+                                .no_baseline()
+                                .size(0.32 * vp.2 as f32 / fitted.2 as f32)
+                                .color(semi_white(alpha))
+                                .draw();
+                        }
                     }
                 }
+                keyboard::draw(&mut touch_ui, &keys, use_keyboard);
             }
         }
         set_camera(&ui.camera());

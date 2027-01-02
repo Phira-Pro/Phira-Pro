@@ -1645,6 +1645,13 @@ struct ChartList {
     hp_height_slider: Slider,
     hp_capacity_slider: Slider,
     hp_color_btn: DRectButton,
+    /// Phira Pro：失误回溯。
+    rewind_btn: DRectButton,
+    rewind_trigger_btn: DRectButton,
+    rewind_seconds_slider: Slider,
+    rewind_delay_slider: Slider,
+    rewind_invincible_slider: Slider,
+    rewind_limit_slider: Slider,
     combo_text_btn: DRectButton,
     judge_chart_btn: DRectButton,
     judgement_btn: DRectButton,
@@ -1685,6 +1692,12 @@ impl ChartList {
             hp_height_slider: Slider::new(0.5..3.0, 0.1),
             hp_capacity_slider: Slider::new(Config::MIN_HP_CAPACITY as f32..Config::MAX_HP_CAPACITY as f32, 1.),
             hp_color_btn: DRectButton::new(),
+            rewind_btn: DRectButton::new(),
+            rewind_trigger_btn: DRectButton::new(),
+            rewind_seconds_slider: Slider::new(Config::MIN_REWIND_SECONDS..Config::MAX_REWIND_SECONDS, 0.5),
+            rewind_delay_slider: Slider::new(0.0..Config::MAX_REWIND_DELAY, 0.5),
+            rewind_invincible_slider: Slider::new(0.0..Config::MAX_REWIND_INVINCIBLE, 0.5),
+            rewind_limit_slider: Slider::new(0.0..Config::MAX_REWIND_LIMIT as f32, 1.),
             combo_text_btn: DRectButton::new(),
             judge_chart_btn: DRectButton::new(),
             judgement_btn: DRectButton::new(),
@@ -1850,6 +1863,32 @@ impl ChartList {
         }
         if let wt @ Some(_) = self.hp_height_slider.touch(touch, t, &mut config.hp_height) {
             return Ok(wt);
+        }
+        if self.rewind_btn.touch(touch, t) {
+            config.rewind_enabled ^= true;
+            return Ok(Some(true));
+        }
+        if config.rewind_enabled {
+            if self.rewind_trigger_btn.touch(touch, t) {
+                config.rewind_trigger = (config.rewind_mode() + 1) % 3;
+                return Ok(Some(true));
+            }
+            if let wt @ Some(_) = self.rewind_seconds_slider.touch(touch, t, &mut config.rewind_seconds) {
+                return Ok(wt);
+            }
+            if let wt @ Some(_) = self.rewind_delay_slider.touch(touch, t, &mut config.rewind_delay) {
+                return Ok(wt);
+            }
+            if let wt @ Some(_) = self.rewind_invincible_slider.touch(touch, t, &mut config.rewind_invincible) {
+                return Ok(wt);
+            }
+            let mut limit = config.rewind_limit.min(Config::MAX_REWIND_LIMIT) as f32;
+            if let Some(changed) = self.rewind_limit_slider.touch(touch, t, &mut limit) {
+                if changed {
+                    config.rewind_limit = limit.round().clamp(0., Config::MAX_REWIND_LIMIT as f32) as u32;
+                }
+                return Ok(Some(changed));
+            }
         }
         Ok(None)
     }
@@ -2037,6 +2076,48 @@ impl ChartList {
         item! {
             render_title(ui, tl!("item-hp-height"), None);
             self.hp_height_slider.render(ui, rr, t, config.hp_height, format!("{:.1}x", config.hp_height));
+        }
+        h += 0.04;
+        item! {
+            render_title(ui, tl!("item-rewind"), Some(tl!("item-rewind-sub")));
+            render_switch(ui, rr, t, &mut self.rewind_btn, config.rewind_enabled);
+        }
+        if config.rewind_enabled {
+            item! {
+                render_title(ui, tl!("item-rewind-trigger"), Some(tl!("item-rewind-trigger-sub")));
+                let label = match config.rewind_mode() {
+                    0 => tl!("rewind-trigger-death"),
+                    1 => tl!("rewind-trigger-bad"),
+                    _ => tl!("rewind-trigger-non-perfect"),
+                };
+                self.rewind_trigger_btn.render_text(ui, rr, t, label, 0.42, false);
+            }
+            item! {
+                render_title(ui, tl!("item-rewind-seconds"), None);
+                self.rewind_seconds_slider
+                    .render(ui, rr, t, config.rewind_seconds, format!("{:.1}s", config.rewind_window()));
+            }
+            item! {
+                render_title(ui, tl!("item-rewind-delay"), Some(tl!("item-rewind-delay-sub")));
+                self.rewind_delay_slider
+                    .render(ui, rr, t, config.rewind_delay, format!("{:.1}s", config.rewind_delay_time()));
+            }
+            item! {
+                render_title(ui, tl!("item-rewind-invincible"), None);
+                self.rewind_invincible_slider
+                    .render(ui, rr, t, config.rewind_invincible, format!("{:.1}s", config.rewind_shield()));
+            }
+            item! {
+                render_title(ui, tl!("item-rewind-limit"), Some(tl!("item-rewind-limit-sub")));
+                let limit = config.rewind_limit.min(Config::MAX_REWIND_LIMIT);
+                let label = if limit == 0 {
+                    tl!("rewind-limit-unlimited").into_owned()
+                } else {
+                    limit.to_string()
+                };
+                self.rewind_limit_slider
+                    .render(ui, rr, t, limit as f32, label);
+            }
         }
         h += 0.04;
         item! {

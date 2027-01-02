@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     config::{Config, JudgeWindows},
-    core::{ModIcons, BOLD_FONT, PGR_FONT},
+    core::{Matrix, ModIcons, Vector, BOLD_FONT, PGR_FONT},
     ext::{create_audio_manger, rect_shadow, semi_black, semi_white, RectExt, SafeTexture, ScaleType},
     info::ChartInfo,
     judge::{icon_index, PlayResult, HIST_BUCKETS, HIST_MAX_MS},
@@ -90,6 +90,8 @@ pub struct EndingScene {
     judge_chart: bool,
     /// 本局实际生效的判定窗口（秒），用来给分布图按档位上色。
     judge_windows: JudgeWindows,
+    /// 开启失误回溯时，结算里的成绩等级随机歪一点（弧度），用来一眼区分这局。
+    rewind_spin: Option<f32>,
     status: PlayStatus,
     btn_status: RectButton,
     next: u8, // 0 -> none, 1 -> pop, 2 -> exit
@@ -175,6 +177,11 @@ impl EndingScene {
             player_rks,
             autoplay: config.autoplay(),
             judge_chart: config.ending_judge_chart,
+            rewind_spin: config.rewind_enabled.then(|| {
+                let mag = macroquad::rand::gen_range(0.14f32, 0.28);
+                let sign = if macroquad::rand::gen_range(0, 2) == 0 { -1. } else { 1. };
+                sign * mag
+            }),
             judge_windows: config.judge_windows(),
             next: 0,
 
@@ -376,7 +383,18 @@ impl Scene for EndingScene {
             let icon = &self.icons[icon_index(res.score, res.max_combo == res.num_of_notes)];
             let p = ran(t, 1.7, 2.4).powi(2);
             let r = Rect::new(0.75, br.center().y, 0., 0.).feather(0.13 + (1. - p) * 0.05);
-            ui.fill_rect(r, (**icon, r, ScaleType::Fit, semi_white(p)));
+            // 开启失误回溯打出来的成绩：等级图标绕自身中心随机歪一点，方便一眼区分。
+            if let Some(angle) = self.rewind_spin {
+                let c = r.center();
+                ui.with(
+                    Matrix::new_translation(&Vector::new(c.x, c.y))
+                        * nalgebra::Rotation2::new(angle).to_homogeneous()
+                        * Matrix::new_translation(&Vector::new(-c.x, -c.y)),
+                    |ui| ui.fill_rect(r, (**icon, r, ScaleType::Fit, semi_white(p))),
+                );
+            } else {
+                ui.fill_rect(r, (**icon, r, ScaleType::Fit, semi_white(p)));
+            }
 
             let y = y + 0.16;
             let lf = -0.48 + (1.2 - y) / 1.9 * 0.4;

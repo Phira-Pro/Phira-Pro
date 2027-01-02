@@ -1156,6 +1156,18 @@ pub fn recorder(chart: Option<ChartRef>, offset: f32, speed: f32, mods: u32) -> 
         {
             let mut g = recording.buffer.borrow_mut();
             let Some(p) = g.as_mut() else { return };
+            // 失误回溯：录像不重开，只丢掉落点之后（已被放弃的时间线）的事件，
+            // 否则回放会缺前半段手势与得分，甚至因为首帧不是 0 而整段空白。
+            if let Some(cut) = judge.take_rewind_record_cut() {
+                p.frames.retain(|t| *t <= cut + 1e-6);
+                p.touches.retain(|e| e.t as f64 <= cut + 1e-6);
+                p.judges.retain(|e| e.t <= cut + 1e-6);
+                p.capture.anchors.retain(|a| a.chart_time <= cut + 1e-6);
+                let keep = p.capture.anchors.len() as u64;
+                p.capture.inputs.retain(|i| i.frame < keep);
+                p.fingers.clear();
+                p.capture_frame = None;
+            }
             let active = judge.recording_active();
             let input_frame = prpr::input_capture::snapshot();
             if p.capture_frame != Some(input_frame.serial) {

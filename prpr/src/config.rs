@@ -290,6 +290,18 @@ pub struct Config {
     pub auto_retry: f32,
     /// 自动重试/续练的提前量（秒）：从「失败时刻 − 提前量」处重开，0 表示从头开始。
     pub retry_lead: f32,
+    /// Phira Pro：失误回溯。触发后回到 [`Self::rewind_seconds`] 之前并给一段无敌时间。
+    pub rewind_enabled: bool,
+    /// 回溯触发条件：0 = 血条归零，1 = Bad/Miss，2 = 任意非 Perfect。
+    pub rewind_trigger: u8,
+    /// 回溯秒数：回到失误前多少秒。
+    pub rewind_seconds: f32,
+    /// 回溯后的无敌秒数：期间 Bad/Miss 不扣血。
+    pub rewind_invincible: f32,
+    /// 每局回溯次数上限；0 表示不限次数。
+    pub rewind_limit: u32,
+    /// 失误后延迟多少秒再回溯；0 = 立刻回溯。
+    pub rewind_delay: f32,
     /// 变速练习：练习模式每完成一圈就提速一档。
     pub practice_ramp: bool,
     #[serde(default)]
@@ -502,6 +514,12 @@ impl Default for Config {
             preferred_refresh_rate: 120,
             auto_retry: 0.,
             retry_lead: 0.,
+            rewind_enabled: false,
+            rewind_trigger: 1,
+            rewind_seconds: 5.,
+            rewind_invincible: 3.,
+            rewind_limit: 10,
+            rewind_delay: 0.,
             practice_ramp: false,
             practice: Default::default(),
             practice_overrides: Default::default(),
@@ -596,6 +614,44 @@ impl Config {
         } else {
             1.
         }
+    }
+
+    pub const MIN_REWIND_SECONDS: f32 = 1.;
+    pub const MAX_REWIND_SECONDS: f32 = 15.;
+    pub const MAX_REWIND_INVINCIBLE: f32 = 10.;
+    pub const MAX_REWIND_LIMIT: u32 = 20;
+    pub const MAX_REWIND_DELAY: f32 = 5.;
+
+    /// 回溯秒数（夹到可用范围；手改配置也不会把时钟退到负数以外的地方）。
+    pub fn rewind_window(&self) -> f64 {
+        if self.rewind_seconds.is_finite() {
+            self.rewind_seconds.clamp(Self::MIN_REWIND_SECONDS, Self::MAX_REWIND_SECONDS) as f64
+        } else {
+            Self::MIN_REWIND_SECONDS as f64
+        }
+    }
+
+    /// 回溯后的无敌秒数。
+    pub fn rewind_shield(&self) -> f64 {
+        if self.rewind_invincible.is_finite() {
+            self.rewind_invincible.clamp(0., Self::MAX_REWIND_INVINCIBLE) as f64
+        } else {
+            0.
+        }
+    }
+
+    /// 失误后延迟多少秒再回溯（0 = 立刻）。
+    pub fn rewind_delay_time(&self) -> f64 {
+        if self.rewind_delay.is_finite() {
+            self.rewind_delay.clamp(0., Self::MAX_REWIND_DELAY) as f64
+        } else {
+            0.
+        }
+    }
+
+    /// 回溯档位（0 血条归零 / 1 Bad・Miss / 2 任意非 Perfect）。
+    pub fn rewind_mode(&self) -> u8 {
+        self.rewind_trigger.min(2)
     }
 
     /// Global judgement switches and per-chart mods are independent sources.
@@ -793,6 +849,7 @@ impl Config {
     /// - 判定窗口 `lim_*_ms` 不是官方默认值
     /// - 自定义输入延迟补偿
     /// - Hold 尾判
+    /// - 失误回溯（等于把失败回滚，与无失败 mod 同性质）
     /// 黄/红键保护、血条模式（含回血设置）、流速与判定颜色允许计入成绩。
     pub fn non_official_items(&self, run_mods: Mods) -> Vec<&'static str> {
         let mods = self.mods | run_mods;
@@ -837,6 +894,9 @@ impl Config {
         if self.hold_tail_judge {
             items.push("hold_tail_judge");
         }
+        if self.rewind_enabled {
+            items.push("rewind");
+        }
         items
     }
 
@@ -878,6 +938,7 @@ impl Config {
                 "drag_protect" => self.drag_protect = false,
                 "flick_protect" => self.flick_protect = false,
                 "hold_tail_judge" => self.hold_tail_judge = false,
+                "rewind" => self.rewind_enabled = false,
                 "hp_amount" => self.hp_amount = 1.,
                 "hp_scale" => self.hp_scale = 1.,
                 _ => {}
